@@ -1,0 +1,80 @@
+"""Per-process harness configuration for agentenv's installed CLI versions."""
+
+import json
+from importlib.resources import files
+
+from .providers import LaunchError
+
+
+def claude(gw, models, model):
+    picker = {"replaceBuiltInOptions": True, "options": [{"model": m, "label": m} for m in models]}
+    env = {"ANTHROPIC_BASE_URL": gw.url, "ANTHROPIC_MODEL": model}
+    env["ANTHROPIC_API_KEY" if gw.api_key_header else "ANTHROPIC_AUTH_TOKEN"] = gw.key
+    for role in ("HAIKU", "SONNET", "OPUS"):
+        env["ANTHROPIC_DEFAULT_" + role + "_MODEL"] = next(
+            (m for m in models if role.lower() in m.lower()), model
+        )
+    return ["claude", "--model", model, "--settings", json.dumps({"modelPicker": picker})], env
+
+
+def codex(gw, models, model):
+    if gw.protocol == "anthropic":
+        raise LaunchError(
+            "Codex requires a Responses API. Select litellm, or set "
+            "--protocol gateway for an endpoint that also serves /v1/responses."
+        )
+    prefix = "model_providers.agentlaunch."
+    values = {
+        "model_provider": "agentlaunch",
+        prefix + "name": gw.name,
+        prefix + "base_url": gw.url + "/v1",
+        prefix + "wire_api": "responses",
+    }
+    if gw.api_key_header:
+        values[prefix + "env_http_headers.x-api-key"] = "AGENTLAUNCH_API_KEY"
+    else:
+        values[prefix + "env_key"] = "AGENTLAUNCH_API_KEY"
+    runner = files("launchlib").joinpath("codex_catalog.py").read_text()
+    args = ["python3", "-I", "-c", runner, json.dumps(models), "--model", model]
+    for name, value in values.items():
+        args.extend(["-c", name + "=" + json.dumps(value)])
+    return args, {"AGENTLAUNCH_API_KEY": gw.key}
+
+
+def opencode(gw, models, model):
+    adapter = "anthropic" if gw.protocol == "anthropic" else "openai-compatible"
+    provider = {
+        "name": gw.name,
+        "package": "@opencode/ai/providers/" + adapter,
+        "settings": {"baseURL": gw.url + "/v1", "apiKey": "{env:AGENTLAUNCH_API_KEY}"},
+        "models": {m: {"name": m} for m in models},
+    }
+    if gw.api_key_header:
+        provider["headers"] = {"x-api-key": "{env:AGENTLAUNCH_API_KEY}"}
+    elif gw.protocol == "anthropic":
+        provider["headers"] = {"Authorization": "Bearer {env:AGENTLAUNCH_API_KEY}"}
+    config = {"model": "agentlaunch/" + model, "providers": {"agentlaunch": provider}}
+    return ["opencode"], {
+        "OPENCODE_CONFIG_CONTENT": json.dumps(config),
+        "AGENTLAUNCH_API_KEY": gw.key,
+    }
+
+
+BUILD = {"claude": claude, "codex": codex, "opencode": opencode}
+UNATTENDED_FLAGS = {
+    "claude": "--dangerously-skip-permissions",
+    "codex": "--dangerously-bypass-approvals-and-sandbox",
+    "opencode": "--auto",
+}
+
+
+def unattended_args(agent, args):
+    """Add the harness's unattended flag where the selected command accepts it."""
+    flag = UNATTENDED_FLAGS[agent]
+    if flag in args:
+        return args
+    if agent != "opencode" or not args or args[0].startswith("-"):
+        return [flag, *args]
+    if args[:1] == ["run"]:
+        return ["run", flag, *args[1:]]
+    return args

@@ -1,0 +1,159 @@
+"""Edit named profiles and providers while preserving independent updates."""
+
+import os
+import re
+import sys
+from pathlib import Path
+
+from .providers import LaunchError, base, discover, model_ids, resolve
+from .state import directory, load, lock, save
+
+
+def identifier(name):
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", name):
+        raise LaunchError("choose a name containing letters, numbers, _ or -")
+    return name
+
+
+def check_provider(name, config):
+    if name != "native" and name not in config["providers"]:
+        raise LaunchError(f"unknown profile or provider {name!r}. Run agentlaunch profiles")
+
+
+def set_models(target, models):
+    if models is None:
+        return
+    clean = model_ids([{"id": m} for m in models]) if models else []
+    if len(clean) != len(set(models)):
+        raise LaunchError("one or more model IDs are invalid")
+    target["models"] = clean
+
+
+def set_auth(args, spec):
+    if args.key_env:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", args.key_env):
+            raise LaunchError("--key-env must name an environment variable")
+        spec["key_env"] = args.key_env
+        spec.pop("api_key", None)
+    if args.env_file:
+        spec["env_file"] = str(Path(args.env_file).expanduser().resolve(strict=True))
+    if args.key_stdin:
+        key = sys.stdin.read().rstrip("\r\n")
+        if not key or any(c in key for c in "\r\n\0"):
+            raise LaunchError("--key-stdin requires a single non-empty line")
+        spec["api_key"] = key
+        spec.pop("env_file", None)
+    if args.auth:
+        spec["auth"] = args.auth
+    if args.sbx_placeholder:
+        if not re.fullmatch(r"sbx-cs-[A-Za-z0-9_-]+", args.sbx_placeholder):
+            raise LaunchError("--sbx-placeholder requires a generated sbx-cs- placeholder")
+        spec["sbx_placeholder"] = args.sbx_placeholder
+
+
+def provider(args, config):
+    name = identifier(args.name)
+    if name == "native" or name in config["profiles"]:
+        raise LaunchError(f"{name!r} is already reserved for a profile or native login")
+    spec = config["providers"].setdefault(name, {})
+    if args.url:
+        spec["url"] = base(args.url)
+        spec.pop("url_env", None)
+        spec.pop("models", None)
+    if args.protocol:
+        spec["protocol"] = args.protocol
+    set_auth(args, spec)
+    set_models(spec, args.models)
+    if "url" not in spec or not (spec.get("key_env") or spec.get("api_key")):
+        raise LaunchError("new providers require --url and either --key-env or --key-stdin")
+
+
+def profile(args, config):
+    name = identifier(args.name)
+    if name == "native" or name in config["providers"]:
+        raise LaunchError("choose a profile name distinct from provider names")
+    item = config["profiles"].setdefault(name, {})
+    if args.provider and args.provider != item.get("provider"):
+        item.pop("models", None)
+        item.pop("model", None)
+    for key in ("provider", "model"):
+        if value := getattr(args, key):
+            item[key] = value
+    if "provider" not in item:
+        raise LaunchError("new profiles require --provider")
+    check_provider(item["provider"], config)
+    set_models(item, args.models)
+    if item.get("models") and item.get("model") and item["model"] not in item["models"]:
+        raise LaunchError("profile default --model must be listed in --models")
+    return item
+
+
+def use(args, config):
+    provider_name(config, args.name)
+    config["default_profile"] = args.name
+
+
+def set_default(args, config):
+    provider_name(config, args.profile)
+    config["defaults"][args.agent] = args.profile
+
+
+def network(args, config):
+    for rule in args.allow:
+        if not re.fullmatch(r"[A-Za-z0-9*.?:/\[\]_-]+", rule) or rule.startswith("-"):
+            raise LaunchError("invalid --allow host or port")
+    config.update(network=args.mode, allow=sorted(set(args.allow)))
+
+
+def provider_name(config, name):
+    selected = name or config["default_profile"]
+    if selected in config["profiles"]:
+        return config["profiles"][selected]["provider"]
+    check_provider(selected, config)
+    return selected
+
+
+def sync(args, config):
+    name = provider_name(config, args.name or args.profile)
+    if name == "native":
+        raise LaunchError("native catalogs are managed by the harness")
+    models = discover(resolve(name, config))
+    config["providers"][name]["models"] = models
+    return f"{name}: {len(models)} models"
+
+
+EDIT = {
+    "provider": provider,
+    "profile": profile,
+    "use": use,
+    "set": set_default,
+    "network": network,
+    "sync": sync,
+    "update": sync,
+}
+
+
+def update(args):
+    with lock(directory() / "config.lock"):
+        config = load()
+        result = EDIT[args.command](args, config)
+        save(directory() / "config.json", config)
+    if args.command in {"sync", "update"}:
+        print(result)
+    return 0
+
+
+def show(config, command):
+    if command == "profiles":
+        for name in [*config["providers"], *config["profiles"], "native"]:
+            mark = "*" if config["default_profile"] == name else " "
+            print(mark, name, provider_name(config, name), sep="\t")
+        for agent, selected in config["defaults"].items():
+            print(f"{agent} default\t{selected}")
+    else:
+        for name, spec in config["providers"].items():
+            url = os.getenv(spec.get("url_env", "")) or spec["url"]
+            source = "stored key" if spec.get("api_key") else spec.get("key_env", "")
+            print(name, url, source, sep="\t")
+        print("native\tHarness or sbx kit login")
+    return 0

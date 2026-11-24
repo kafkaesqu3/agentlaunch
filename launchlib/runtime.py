@@ -1,0 +1,143 @@
+"""Run a configured command in the workspace using host, Docker or Docker Sandboxes."""
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from .guest import BOOTSTRAP, packet
+from .providers import LaunchError
+from .state import directory, lock, save
+
+ENTRY = "/opt/agentenv/docker/entrypoint.sh"
+DEFAULT_KIT = Path(__file__).resolve().parents[2] / "agentenv"
+MAX_SANDBOX_NAME_LENGTH = 63
+
+
+def interactive():
+    return ["-it"] if sys.stdin.isatty() and sys.stdout.isatty() else ["-i"]
+
+
+def resources(config):
+    if config["network"] == "internet":
+        return ["**"]
+    rules = set(config["allow"])
+    for spec in config["providers"].values():
+        parts = urlsplit(spec["url"])
+        host = parts.hostname
+        if ":" in host:
+            host = f"[{host}]"
+        rules.add(f"{host}:{parts.port or (443 if parts.scheme == 'https' else 80)}")
+    return sorted(rules)
+
+
+def listing(*names):
+    """Find a sandbox by name, searching in the given order."""
+    data = subprocess.check_output(["sbx", "ls", "--json"])
+    items = json.loads(data)
+    if not isinstance(items, list):
+        raise LaunchError("sbx ls --json returned an invalid sandbox list")
+    listed = {item["name"]: item for item in items}
+    return next((listed[name] for name in names if name in listed), None)
+
+
+def _apply_sandbox_policy(vm, record, ws, rules):
+    name = vm["name"]
+    state = json.loads(record.read_text()) if record.is_file() else {}
+    if state.get("id") != vm["id"] or ws not in vm.get("workspaces", []):
+        raise LaunchError(f"sandbox identity mismatch. Inspect with sbx inspect {name}")
+    if not state["ready"]:
+        for rule in rules:
+            subprocess.run(
+                ["sbx", "policy", "allow", "network", "--sandbox", name, rule], check=True
+            )
+        save(record, {"id": vm["id"], "ready": True})
+
+
+def sandbox(config):
+    """Open the sandbox for the current workspace and network policy.
+
+    Returns:
+        The sandbox name and its guest workspace path.
+    """
+    kit = os.getenv("AGENTLAUNCH_KIT") or str(DEFAULT_KIT)
+    if kit.startswith((".", "/", "~")):
+        kit = str(Path(kit).expanduser().resolve(strict=True))
+    ws = str(Path.cwd())
+    rules = resources(config)
+    identity = json.dumps([ws, kit, config["network"], rules])
+    digest = hashlib.sha256(identity.encode()).hexdigest()[:16]
+    legacy_name = "agentlaunch-" + digest
+    project_limit = MAX_SANDBOX_NAME_LENGTH - len(legacy_name) - 1
+    project = re.sub(r"[^a-z0-9]+", "-", Path(ws).name.lower()).strip("-")
+    project = project[:project_limit].rstrip("-") or "workspace"
+    name = f"agentlaunch-{project}-{digest}"
+    # Keep the same record and lock for sandboxes created under either name.
+    record = directory() / "sandboxes" / (legacy_name + ".json")
+    with lock(record.with_suffix(".lock")):
+        vm = listing(name, legacy_name)
+        if vm is None:
+            subprocess.run(["sbx", "create", "--name", name, kit, ws], check=True)
+            vm = listing(name)
+            if not vm or ws not in vm.get("workspaces", []):
+                raise LaunchError(f"sbx did not report the requested workspace for {name}")
+            save(record, {"id": vm["id"], "ready": False})
+        _apply_sandbox_policy(vm, record, ws, rules)
+        mounts = vm.get("mounts", [])
+        guest = next((m[len(ws) + 1 :] for m in mounts if m.startswith(ws + ":")), ws)
+    return vm["name"], guest
+
+
+def host(args, env):
+    current = os.environ.copy()
+    if args[0] == "claude" and "ANTHROPIC_BASE_URL" in env:
+        for key in (
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "CLAUDE_CODE_USE_BEDROCK",
+            "CLAUDE_CODE_USE_VERTEX",
+            "CLAUDE_CODE_USE_FOUNDRY",
+        ):
+            current.pop(key, None)
+    os.execvpe(args[0], args, current | env)
+
+
+def docker(args, env, config):
+    ws = str(Path.cwd())
+    if ":" in ws:
+        raise LaunchError("Docker workspace paths containing a colon are unsupported")
+    cmd = ["docker", "run", "--rm", "-d", "-v", ws + ":/workspace", "-w", "/workspace"]
+    if sys.platform == "linux":
+        cmd.extend(["--add-host", "host.docker.internal:host-gateway"])
+    cmd += [os.getenv("AGENTLAUNCH_IMAGE") or "agentenv-base", "sleep", "infinity"]
+    container = subprocess.check_output(cmd, text=True).strip()
+    try:
+        subprocess.run(
+            ["docker", "exec", "-i", container, "python3", "-I", "-c", BOOTSTRAP],
+            input=packet(config),
+            check=True,
+        )
+        command = ["docker", "exec", *interactive(), "-w", "/workspace"]
+        for key in env:
+            command.extend(["-e", key])
+        return subprocess.run(
+            command + [container, ENTRY, *args], env=os.environ | env, check=False
+        ).returncode
+    finally:
+        subprocess.run(["docker", "rm", "-f", container], stdout=subprocess.DEVNULL, check=True)
+
+
+def sbx(args, config):
+    name, guest = sandbox(config)
+    subprocess.run(
+        ["sbx", "exec", "-i", name, "python3", "-I", "-c", BOOTSTRAP],
+        input=packet(config),
+        check=True,
+    )
+    cmd = ["sbx", "exec", *interactive(), "-w", guest, name, ENTRY, *args]
+    return subprocess.run(cmd, check=False).returncode

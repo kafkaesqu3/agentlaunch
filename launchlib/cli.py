@@ -1,0 +1,235 @@
+"""Command-line interface for launching and configuring agent runtimes."""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+
+from . import guest, runtime
+from .configure import EDIT, provider_name, show, update
+from .harness import BUILD, unattended_args
+from .providers import LaunchError, choose, discover, resolve
+from .state import load
+
+LAUNCH_TARGETS = (*BUILD, "shell")
+
+
+def parser():
+    cli = argparse.ArgumentParser(
+        prog="agentlaunch",
+        description="Launch Claude, Codex or OpenCode, or open Bash in sbx or Docker.",
+        epilog="Example: agentlaunch claude --sbx --profile litellm. "
+        "Place harness or Bash arguments after --.",
+    )
+    commands = cli.add_subparsers(dest="command")
+    launch = commands.add_parser("launch", help="start a harness or open Bash")
+    launch.add_argument("target", choices=LAUNCH_TARGETS, nargs="?")
+    launch.add_argument("--agent", choices=BUILD, help=argparse.SUPPRESS)
+    where = launch.add_mutually_exclusive_group()
+    where.add_argument(
+        "--host",
+        dest="runtime",
+        action="store_const",
+        const="host",
+        help="run the harness on the current machine",
+    )
+    where.add_argument(
+        "--sbx",
+        dest="runtime",
+        action="store_const",
+        const="sbx",
+        help="run in a persistent workspace microVM (default)",
+    )
+    where.add_argument(
+        "--docker",
+        dest="runtime",
+        action="store_const",
+        const="docker",
+        help="run in a disposable Docker container",
+    )
+    where.add_argument("--runtime", choices=("host", "docker", "sbx"))
+    launch.set_defaults(runtime="sbx")
+    permissions = launch.add_mutually_exclusive_group()
+    permissions.add_argument(
+        "--check-permissions", action="store_true", help="keep normal harness permissions in sbx"
+    )
+    permissions.add_argument("--skip-permissions", action="store_true", help=argparse.SUPPRESS)
+    launch.add_argument("--profile", "--provider", dest="profile", help="endpoint profile")
+    launch.add_argument("--model", help="one-launch model override")
+    use = commands.add_parser("use", help="save the common fallback profile")
+    use.add_argument("name", metavar="PROFILE")
+    assign = commands.add_parser("set", help="save a harness default on this machine")
+    assign.add_argument("agent", choices=BUILD)
+    assign.add_argument("--profile", required=True)
+    provider = commands.add_parser("provider", help="add or update a named endpoint")
+    provider.add_argument("name")
+    provider.add_argument("--url", help="base URL, including any deployment path prefix")
+    auth = provider.add_mutually_exclusive_group()
+    auth.add_argument("--key-env", help="environment variable holding the provider credential")
+    provider.add_argument("--env-file", help="fallback KEY=VALUE file for this provider")
+    provider.add_argument(
+        "--protocol",
+        choices=("gateway", "anthropic"),
+        help="gateway serves OpenAI-compatible APIs and Anthropic Messages",
+    )
+    provider.add_argument(
+        "--models",
+        nargs="*",
+        metavar="ID",
+        help="pin models in order, or omit IDs to restore discovery",
+    )
+    auth.add_argument("--key-stdin", action="store_true", help="save an API key from stdin")
+    provider.add_argument("--auth", choices=("bearer", "api-key"), help="authentication header")
+    provider.add_argument("--sbx-placeholder", help="generated sbx-cs- placeholder for sbx launches")
+    p = commands.add_parser("profile", help="create or update a named launch profile")
+    p.add_argument("name")
+    p.add_argument("--model", help="default model for this profile")
+    p.add_argument("--provider")
+    p.add_argument("--models", nargs="*", help="profile picker shortlist, empty uses full catalog")
+    commands.add_parser("profiles", help="list profiles and mark the default")
+    sync = commands.add_parser("update", aliases=["sync"], help="refresh the saved model catalog")
+    sync.add_argument("--profile")
+    sync.add_argument("name", nargs="?", help="profile or provider (default: active profile)")
+    commands.add_parser("providers", help="list named provider endpoints")
+    models = commands.add_parser("models", help="list selectable models from a provider")
+    models.add_argument("name", nargs="?")
+    models.add_argument("--profile")
+    net = commands.add_parser("network", help="save sbx access rules for future launches")
+    net.add_argument("mode", choices=("restricted", "internet"))
+    net.add_argument(
+        "--allow",
+        action="append",
+        default=[],
+        metavar="HOST[:PORT]",
+        help="extra sbx network allow rule (repeatable)",
+    )
+    return cli
+
+
+def native(agent, mode, model):
+    args = [agent]
+    if model and agent != "opencode":
+        args += ["--model", model]
+    if model and agent == "opencode":
+        env = {"OPENCODE_CONFIG_CONTENT": json.dumps({"model": model})}
+    else:
+        env = {}
+    if mode == "docker":
+        keys = {
+            "claude": ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"),
+            "codex": ("OPENAI_API_KEY",),
+            "opencode": ("OPENAI_API_KEY", "ANTHROPIC_API_KEY"),
+        }
+        env.update({k: os.environ[k] for k in keys[agent] if os.getenv(k)})
+        if not any(k in env for k in keys[agent]):
+            raise LaunchError(
+                f"export a native {agent} credential for Docker: {', '.join(keys[agent])}"
+            )
+        if agent == "codex":
+            args += [
+                "-c",
+                'model_provider="agentlaunch_openai"',
+                "-c",
+                'model_providers.agentlaunch_openai.name="OpenAI"',
+                "-c",
+                'model_providers.agentlaunch_openai.base_url="https://api.openai.com/v1"',
+                "-c",
+                'model_providers.agentlaunch_openai.env_key="OPENAI_API_KEY"',
+            ]
+    return args, env
+
+
+def local_command(config, selected, agent, model):
+    name = provider_name(config, selected)
+    profile = config["profiles"].get(selected, {})
+    preferred = config["model_preferences"].get(agent, {}).get(selected)
+    model = model or profile.get("model") or preferred
+    if name == "native":
+        return native(agent, "host", model)
+    gw = resolve(name, config)
+    models = profile.get("models") or config["providers"][name].get("models") or discover(gw)
+    return BUILD[agent](gw, models, choose(models, agent, model))
+
+
+def list_models(config, name):
+    profile = config["profiles"].get(name or config["default_profile"], {})
+    provider = provider_name(config, name)
+    if provider == "native":
+        raise LaunchError("use the native harness model picker")
+    saved = profile.get("models") or config["providers"][provider].get("models")
+    print("\n".join(saved or discover(resolve(provider, config))))
+    return 0
+
+
+def launch_shell(args, extra, config):
+    if args.runtime == "host":
+        raise LaunchError("launch shell requires sbx or Docker")
+    if any((args.agent, args.profile, args.model, args.check_permissions, args.skip_permissions)):
+        raise LaunchError("launch shell accepts runtime options and Bash arguments after --")
+    command = ["bash", *extra]
+    data = guest.snapshot(config, sbx=args.runtime == "sbx")
+    if args.runtime == "docker":
+        return runtime.docker(command, {}, data)
+    return runtime.sbx(command, data)
+
+
+def execute(args, extra, config):
+    agent = args.target or args.agent or config["default_agent"]
+    selected = args.profile or config["defaults"].get(agent, config["default_profile"])
+    name = provider_name(config, selected)
+    if args.runtime in {"sbx", "docker"}:
+        data = guest.snapshot(config, sbx=args.runtime == "sbx")
+        command = ["agentlaunch", "launch", agent, "--host", "--profile", selected]
+        if args.model:
+            command += ["--model", args.model]
+        if args.runtime == "sbx":
+            if not args.check_permissions:
+                command.append("--skip-permissions")
+            return runtime.sbx([*command, "--", *extra], data)
+        command += ["--", *extra]
+        env = {}
+        if name == "native":
+            command, env = native(agent, "docker", args.model)
+            command.extend(extra)
+        return runtime.docker(command, env, data)
+    cmd, env = local_command(config, selected, agent, args.model)
+    cmd.extend(unattended_args(agent, extra) if args.skip_permissions else extra)
+    if agent == "opencode" and (
+        not extra or extra[0].startswith("-") or extra[0] in {"models", "run", "mini"}
+    ):
+        cmd.append("--standalone")
+    runtime.host(cmd, env)
+
+
+def main():
+    argv = sys.argv[1:]
+    cut = argv.index("--") if "--" in argv else len(argv)
+    options = argv[:cut]
+    if (
+        not options
+        or options[0] in LAUNCH_TARGETS
+        or (options[0].startswith("-") and options[0] not in {"-h", "--help"})
+    ):
+        options = ["launch", *options]
+    args = parser().parse_args(options)
+    try:
+        if args.command in EDIT:
+            return update(args)
+        config = load()
+        if args.command in {"providers", "profiles"}:
+            return show(config, args.command)
+        if args.command == "models":
+            return list_models(config, args.name or args.profile)
+        extra = argv[cut + 1 :]
+        if args.target == "shell":
+            return launch_shell(args, extra, config)
+        return execute(args, extra, config)
+    except subprocess.CalledProcessError as exc:
+        print(f"agentlaunch: {exc.cmd[0]} {exc.cmd[1]} exited {exc.returncode}", file=sys.stderr)
+        return exc.returncode
+    except (ValueError, OSError, KeyError, TypeError) as exc:
+        print(f"agentlaunch: {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130

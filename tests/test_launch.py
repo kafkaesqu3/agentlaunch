@@ -1,0 +1,356 @@
+import hashlib
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from launchlib import guest, harness, providers, runtime, state
+
+CLI = Path(__file__).resolve().parents[1] / "agentlaunch"
+
+
+class ProfileTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.config = self.root / "agentlaunch" / "config.json"
+        self.env = {"PATH": os.environ["PATH"], "HOME": tmp.name, "XDG_CONFIG_HOME": tmp.name}
+        self.run_cli(
+            "provider",
+            "demo",
+            "--url",
+            "http://localhost:4000/path/v1/",
+            "--key-stdin",
+            "--models",
+            "one",
+            "team/two",
+            stdin="test-credential",
+        )
+        self.run_cli("profile", "work", "--provider", "demo", "--models", "team/two")
+
+    def run_cli(self, *args, stdin="", success=True):
+        result = subprocess.run(
+            [CLI, *args],
+            env=self.env,
+            input=stdin,
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode == 0, success, result.stderr)
+        return result.stdout if success else result.stderr
+
+    def stub(self, name, script):
+        binary = self.root / name
+        binary.write_text("#!/usr/bin/env python3\n" + script)
+        binary.chmod(0o755)
+        self.env["PATH"] = str(self.root) + ":" + self.env["PATH"]
+
+    def test_selected_shortlist_is_used_on_host_launch(self):
+        self.run_cli("use", "work")
+        self.stub(
+            "claude",
+            """
+import json, os, sys
+assert os.environ["ANTHROPIC_AUTH_TOKEN"] == "test-credential"
+assert os.environ["ANTHROPIC_BASE_URL"] == "http://localhost:4000/path"
+print(json.dumps(sys.argv[1:]))
+""",
+        )
+        args = json.loads(self.run_cli("--host", "--", "-p", "literal $HOME argument"))
+        picker = json.loads(args[args.index("--settings") + 1])["modelPicker"]
+        self.assertEqual(picker["options"], [{"model": "team/two", "label": "team/two"}])
+        self.assertEqual(args[-2:], ["-p", "literal $HOME argument"])
+        self.assertEqual(self.run_cli("models", "demo").splitlines(), ["one", "team/two"])
+        self.assertEqual(self.run_cli("models", "work").splitlines(), ["team/two"])
+        self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn("test-credential", self.run_cli("providers"))
+
+    def test_docker_uses_workspace_and_translates_loopback(self):
+        self.stub(
+            "docker",
+            """
+import json, sys
+from pathlib import Path
+cmd = sys.argv[1:]
+if cmd[0] == "run":
+    assert str(Path.cwd()) + ":/workspace" in cmd
+    print("container-id")
+elif cmd[0] == "exec" and "python3" in cmd:
+    data = json.load(sys.stdin)["config"]
+    assert data["providers"]["demo"]["url"] == "http://host.docker.internal:4000/path"
+    assert data["providers"]["demo"]["api_key"] == "test-credential"
+elif cmd[0] == "exec":
+    assert "test-credential" not in str(cmd)
+    assert cmd[cmd.index("-w") + 1] == "/workspace"
+    entry = cmd.index("/opt/agentenv/docker/entrypoint.sh")
+    print(json.dumps(cmd[entry + 1:]))
+elif cmd[0] == "rm":
+    with Path("cleaned").open("a") as marker:
+        print(cmd[-1], file=marker)
+""",
+        )
+        args = json.loads(self.run_cli("opencode", "--docker", "--profile", "work"))
+        self.assertEqual(
+            args, ["agentlaunch", "launch", "opencode", "--host", "--profile", "work", "--"]
+        )
+        script = 'printf "%s\\n" "$PWD"'
+        args = json.loads(self.run_cli("launch", "shell", "--docker", "--", "-c", script))
+        self.assertEqual(args, ["bash", "-c", script])
+        self.assertEqual((self.root / "cleaned").read_text().splitlines(), ["container-id"] * 2)
+
+    def test_set_default_is_scoped_and_override_is_transient(self):
+        self.run_cli(
+            "provider",
+            "another",
+            "--url",
+            "https://second.test",
+            "--key-stdin",
+            "--models",
+            "other",
+            stdin="second-key",
+        )
+        self.run_cli("set", "claude", "--profile", "work")
+        self.run_cli("set", "opencode", "--profile", "another")
+        self.stub("claude", 'import os; print(os.environ["ANTHROPIC_BASE_URL"])')
+        self.stub("opencode", 'import os; print(os.environ["AGENTLAUNCH_API_KEY"])')
+        self.assertEqual(
+            self.run_cli("claude", "--host", "--profile", "another").strip(), "https://second.test"
+        )
+        self.assertEqual(self.run_cli("launch", "claude", "--host").strip(), "http://localhost:4000/path")
+        self.assertEqual(self.run_cli("opencode", "--host").strip(), "second-key")
+
+    def test_sync_failure_preserves_config(self):
+        self.run_cli("provider", "demo", "--url", "http://127.0.0.1:1", "--models", "one")
+        before = self.config.read_bytes()
+        self.assertIn("GET ", self.run_cli("sync", "work", success=False))
+        self.assertEqual(self.config.read_bytes(), before)
+
+    def test_network_update_and_invalid_model(self):
+        self.run_cli("network", "restricted", "--allow", "github.com:443")
+        self.assertEqual(json.loads(self.config.read_text())["allow"], ["github.com:443"])
+        error = self.run_cli("--host", "--profile", "work", "--model", "missing", success=False)
+        self.assertIn("absent", error)
+
+    def test_legacy_harness_profiles_keep_their_models_and_keys(self):
+        config = json.loads(self.config.read_text())
+        config.pop("version")
+        config.update(
+            default_profile="codex-demo",
+            profiles={
+                "codex-demo": {
+                    "agent": "codex",
+                    "runtime": "sbx",
+                    "provider": "demo",
+                    "model": "one",
+                },
+                "short": {
+                    "agent": "claude",
+                    "runtime": "docker",
+                    "provider": "demo",
+                    "models": ["team/two"],
+                },
+            },
+        )
+        self.config.write_text(json.dumps(config))
+        self.run_cli("set", "opencode", "--profile", "short")
+        migrated = json.loads(self.config.read_text())
+        self.assertEqual(migrated["default_agent"], "codex")
+        self.assertEqual(migrated["default_profile"], "demo")
+        self.assertEqual(migrated["model_preferences"]["codex"]["demo"], "one")
+        self.assertEqual(
+            migrated["profiles"]["short"], {"provider": "demo", "models": ["team/two"]}
+        )
+        self.assertEqual(migrated["providers"]["demo"]["api_key"], "test-credential")
+
+    def test_guest_sync_and_defaults_survive_reentry_and_key_rotation(self):
+        source = json.loads(self.config.read_text())
+        guest_root = self.root / "guest"
+        with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(guest_root)}, clear=True):
+            incoming = guest.snapshot(source)
+            guest.import_config(incoming)
+            local = state.load()
+            local["defaults"]["codex"] = "work"
+            local["providers"]["demo"]["models"] = ["new-remote-model"]
+            path = state.directory() / "config.json"
+            state.save(path, local)
+            guest.import_config(incoming)
+            self.assertEqual(state.load()["providers"]["demo"]["models"], ["new-remote-model"])
+            source["providers"]["demo"]["api_key"] = "rotated"
+            guest.import_config(guest.snapshot(source))
+            self.assertEqual(state.load()["providers"]["demo"]["api_key"], "rotated")
+            self.assertEqual(state.load()["defaults"]["codex"], "work")
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(json.loads(self.config.read_text())["defaults"], {})
+
+    def test_private_config_and_profile_errors(self):
+        self.assertIn("unknown profile", self.run_cli("--profile", "bad", success=False))
+        self.config.chmod(0o644)
+        self.assertIn("chmod 600", self.run_cli("providers", success=False))
+
+    def test_shell_rejects_host_runtime_and_harness_options(self):
+        self.assertIn(
+            "requires sbx or Docker",
+            self.run_cli("launch", "shell", "--host", success=False),
+        )
+        self.assertIn(
+            "accepts runtime options",
+            self.run_cli("launch", "shell", "--profile", "work", success=False),
+        )
+
+    def test_sandbox_identity_reuse_and_network_change(self):
+        self.env["AGENTLAUNCH_KIT"] = "test/kit"
+        self.root = self.root / ("My__Project 📦 " + "x" * 60)
+        self.root.mkdir()
+        self.run_cli("provider", "demo", "--sbx-placeholder", "sbx-cs-test-placeholder")
+        self.env["LITELLM_MASTER_KEY"] = "unrelated-host-key"
+        self.stub(
+            "claude",
+            'import os; assert os.environ["ANTHROPIC_AUTH_TOKEN"] == "test-credential"',
+        )
+        self.run_cli("claude", "--host", "--profile", "work")
+        self.stub(
+            "sbx",
+            """
+import json, sys
+from pathlib import Path
+cmd = sys.argv[1:]
+db = Path("inventory")
+items = json.loads(db.read_text()) if db.exists() else []
+if cmd[0] == "ls":
+    print(json.dumps(items))
+elif cmd[0] == "create":
+    items.append({"name":cmd[2], "id":"id" + cmd[2], "workspaces":[str(Path.cwd())]})
+    db.write_text(json.dumps(items))
+elif cmd[0] == "policy":
+    with Path("rules").open("a") as f:
+        print(json.dumps(cmd), file=f)
+elif cmd[0] == "exec":
+    if "python3" in cmd:
+        data = json.load(sys.stdin)["config"]
+        assert data["providers"]["demo"]["api_key"] == "sbx-cs-test-placeholder"
+        assert "test-credential" not in json.dumps(data)
+        assert "unrelated-host-key" not in json.dumps(data)
+        assert "key_env" not in data["providers"]["litellm"]
+    else:
+        entry = cmd.index("/opt/agentenv/docker/entrypoint.sh")
+        assert cmd[cmd.index("-w") + 1] == str(Path.cwd())
+        if cmd[entry + 1] == "bash":
+            print(json.dumps(cmd[entry + 1:]))
+        else:
+            print(json.dumps(cmd[cmd.index("agentlaunch") + 1:]))
+""",
+        )
+        self.run_cli("use", "work")
+        args = ("--profile", "work")
+        expected = ["launch", "claude", "--host", "--profile", "work", "--skip-permissions", "--"]
+        for options in ((), args, (*args, "--sbx"), (*args, "--runtime", "sbx")):
+            with self.subTest(options=options):
+                self.assertEqual(json.loads(self.run_cli(*options)), expected)
+        self.run_cli("codex", "--sbx", "--profile", "demo")
+        self.assertEqual(json.loads(self.run_cli("shell")), ["bash"])
+        script = 'printf "%s\\n" "$PWD"'
+        self.assertEqual(
+            json.loads(self.run_cli("launch", "shell", "--", "-c", script)),
+            ["bash", "-c", script],
+        )
+        inventory = self.root / "inventory"
+        items = json.loads(inventory.read_text())
+        self.assertEqual(len(items), 1)
+        self.assertRegex(items[0]["name"], r"^agentlaunch-my-project-x+-[0-9a-f]{16}$")
+        self.assertLessEqual(len(items[0]["name"]), 63)
+        self.assertEqual(
+            json.loads(self.run_cli(*args, "--check-permissions")),
+            ["launch", "claude", "--host", "--profile", "work", "--"],
+        )
+        self.run_cli("network", "internet")
+        self.run_cli(*args)
+        rules = [json.loads(line) for line in (self.root / "rules").read_text().splitlines()]
+        self.assertIn("host.docker.internal:4000", [r[-1] for r in rules])
+        self.assertEqual(rules[-1][-1], "**")
+        self.assertEqual(len({r[-2] for r in rules[:-1]}), 1)
+        self.assertNotEqual(rules[0][-2], rules[-1][-2])
+        items = json.loads(inventory.read_text())
+        items[-1]["id"] = "different-id"
+        inventory.write_text(json.dumps(items))
+        self.assertIn("identity mismatch", self.run_cli(*args, success=False))
+
+    def test_sandbox_reopens_existing_hash_only_name(self):
+        self.env["AGENTLAUNCH_KIT"] = "test/kit"
+        self.run_cli("network", "internet")
+        identity = json.dumps([str(self.root), "test/kit", "internet", ["**"]])
+        name = "agentlaunch-" + hashlib.sha256(identity.encode()).hexdigest()[:16]
+        record = self.config.parent / "sandboxes" / (name + ".json")
+        record.parent.mkdir()
+        record.write_text(json.dumps({"id": "existing-id", "ready": True}))
+        inventory = [{"name": name, "id": "existing-id", "workspaces": [str(self.root)]}]
+        (self.root / "inventory").write_text(json.dumps(inventory))
+        self.stub(
+            "sbx",
+            """
+import sys
+from pathlib import Path
+cmd = sys.argv[1:]
+if cmd[0] == "ls":
+    print(Path("inventory").read_text())
+elif cmd[0] == "exec":
+    print(cmd[cmd.index("-w") + 2] if "-w" in cmd else "", end="")
+else:
+    sys.exit(f"unexpected sbx command: {cmd[0]}")
+""",
+        )
+        self.assertEqual(self.run_cli("shell"), name)
+
+    def test_sandbox_guest_applies_harness_permissions(self):
+        cases = (
+            ("claude", "--dangerously-skip-permissions", ("-p", "hello")),
+            ("codex", "--dangerously-bypass-approvals-and-sandbox", ("exec", "hello")),
+            ("opencode", "--auto", ()),
+            ("opencode", "--auto", ("run", "hello")),
+        )
+        for agent, flag, extra in cases:
+            with self.subTest(agent=agent, extra=extra):
+                self.stub(agent, "import json, sys\nprint(json.dumps(sys.argv[1:]))")
+                guest = self.run_cli(
+                    agent, "--host", "--profile", "work", "--skip-permissions", "--", *extra
+                )
+                host = self.run_cli(agent, "--host", "--profile", "work", "--", *extra)
+                self.assertIn(flag, json.loads(guest))
+                self.assertNotIn(flag, json.loads(host))
+
+
+class ProviderTests(unittest.TestCase):
+    def test_paginated_anthropic_catalog(self):
+        gateway = providers.Gateway("example", "https://example.test/path", "anthropic", "k", True)
+        pages = [
+            {"data": [{"id": "a"}], "has_more": True, "last_id": "a"},
+            {"data": [{"id": "a"}, {"id": "b"}]},
+        ]
+        with patch.object(providers, "build_opener") as build:
+            open_page = build.return_value.open
+            open_page.side_effect = [io.BytesIO(json.dumps(page).encode()) for page in pages]
+            self.assertEqual(providers.discover(gateway), ["a", "b"])
+            request = open_page.call_args.args[0]
+            self.assertEqual(request.full_url, "https://example.test/path/v1/models?after_id=a")
+            self.assertEqual(request.get_header("X-api-key"), "k")
+
+    def test_invalid_endpoint(self):
+        for url in ["https://user:secret@x", "file:///tmp/test", "https://x/#token"]:
+            with self.subTest(url=url), self.assertRaises(providers.LaunchError):
+                providers.base(url)
+
+    def test_codex_anthropic_protocol_error(self):
+        gateway = providers.Gateway("example", "https://example.test", "anthropic", "k")
+        with self.assertRaisesRegex(providers.LaunchError, "Responses API"):
+            harness.codex(gateway, ["a"], "a")
+
+    def test_sandbox_list_error_does_not_create(self):
+        failing = patch.object(runtime.subprocess, "check_output", side_effect=OSError("no daemon"))
+        with failing, self.assertRaisesRegex(OSError, "no daemon"):
+            runtime.listing("example")

@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "default_agent": "claude",
+  "default_profile": "litellm",
+  "defaults": {},
+  "model_preferences": {},
+  "network": "restricted",
+  "allow": [],
+  "providers": {
+    "litellm": {
+      "url_env": "LITELLM_BASE_URL",
+      "url": "http://localhost:4000",
+      "key_env": "LITELLM_MASTER_KEY"
+    },
+    "anthropic_url": {
+      "url_env": "ANTHROPIC_BASE_URL",
+      "url": "https://api.anthropic.com",
+      "key_env": "ANTHROPIC_AUTH_TOKEN",
+      "protocol": "anthropic"
+    }
+  },
+  "profiles": {}
+}
