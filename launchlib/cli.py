@@ -95,8 +95,9 @@ def parser():
     models = commands.add_parser("models", help="list selectable models from a provider")
     models.add_argument("name", nargs="?")
     models.add_argument("--profile")
-    net = commands.add_parser("network", help="save sbx access rules for future launches")
-    net.add_argument("mode", choices=("restricted", "internet"))
+    net = commands.add_parser("network", help="save or update sbx network rules")
+    net.add_argument("mode", choices=("restricted", "internet", "allow"))
+    net.add_argument("--sandbox", metavar="NAME", help="existing sbx sandbox to update in allow mode")
     net.add_argument(
         "--allow",
         action="append",

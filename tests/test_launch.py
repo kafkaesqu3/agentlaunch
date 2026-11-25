@@ -138,6 +138,31 @@ elif cmd[0] == "rm":
         error = self.run_cli("--host", "--profile", "work", "--model", "missing", success=False)
         self.assertIn("absent", error)
 
+    def test_network_allow_updates_named_sandbox(self):
+        before = self.config.read_bytes()
+        name = "agentlaunch-jitsi-27dc1d5c8778bdc9"
+        self.stub(
+            "sbx",
+            """
+import json, sys
+print(json.dumps(sys.argv[1:]))
+""",
+        )
+        result = self.run_cli(
+            "network", "allow", "--sandbox", name,
+            "--allow", "32.191.81.64", "--allow", "github.com:443",
+        )
+        self.assertEqual(
+            [json.loads(line) for line in result.splitlines()],
+            [
+                ["policy", "allow", "network", "--sandbox", name, "32.191.81.64"],
+                ["policy", "allow", "network", "--sandbox", name, "github.com:443"],
+            ],
+        )
+        self.assertIn("--sandbox", self.run_cli("network", "allow", success=False))
+        self.assertIn("--allow", self.run_cli("network", "allow", "--sandbox", name, success=False))
+        self.assertEqual(self.config.read_bytes(), before)
+
     def test_legacy_harness_profiles_keep_their_models_and_keys(self):
         config = json.loads(self.config.read_text())
         config.pop("version")

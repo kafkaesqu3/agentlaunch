@@ -5,6 +5,7 @@ import re
 import sys
 from pathlib import Path
 
+from .runtime import allow_network
 from .providers import LaunchError, base, discover, model_ids, resolve
 from .state import directory, load, lock, save
 
@@ -98,11 +99,17 @@ def set_default(args, config):
     config["defaults"][args.agent] = args.profile
 
 
-def network(args, config):
+def network_rules(args):
     for rule in args.allow:
         if not re.fullmatch(r"[A-Za-z0-9*.?:/\[\]_-]+", rule) or rule.startswith("-"):
             raise LaunchError("invalid --allow host or port")
-    config.update(network=args.mode, allow=sorted(set(args.allow)))
+    return sorted(set(args.allow))
+
+
+def network(args, config):
+    if args.sandbox is not None:
+        raise LaunchError("--sandbox requires network allow")
+    config.update(network=args.mode, allow=network_rules(args))
 
 
 def provider_name(config, name):
@@ -134,6 +141,14 @@ EDIT = {
 
 
 def update(args):
+    if args.command == "network" and args.mode == "allow":
+        if not args.sandbox or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", args.sandbox):
+            raise LaunchError("network allow requires a valid --sandbox NAME")
+        rules = network_rules(args)
+        if not rules:
+            raise LaunchError("network allow requires at least one --allow HOST[:PORT]")
+        allow_network(args.sandbox, rules)
+        return 0
     with lock(directory() / "config.lock"):
         config = load()
         result = EDIT[args.command](args, config)

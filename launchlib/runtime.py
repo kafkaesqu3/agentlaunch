@@ -45,16 +45,20 @@ def listing(*names):
     return next((listed[name] for name in names if name in listed), None)
 
 
+def allow_network(name, rules):
+    for rule in rules:
+        subprocess.run(
+            ["sbx", "policy", "allow", "network", "--sandbox", name, rule], check=True
+        )
+
+
 def _apply_sandbox_policy(vm, record, ws, rules):
     name = vm["name"]
     state = json.loads(record.read_text()) if record.is_file() else {}
     if state.get("id") != vm["id"] or ws not in vm.get("workspaces", []):
         raise LaunchError(f"sandbox identity mismatch. Inspect with sbx inspect {name}")
     if not state["ready"]:
-        for rule in rules:
-            subprocess.run(
-                ["sbx", "policy", "allow", "network", "--sandbox", name, rule], check=True
-            )
+        allow_network(name, rules)
         save(record, {"id": vm["id"], "ready": True})
 
 

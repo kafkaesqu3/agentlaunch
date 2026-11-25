@@ -40,6 +40,7 @@ Start with `agentlaunch profiles` if you want to see what you can launch with, o
 | `agentlaunch use PROFILE` | Save the common fallback for future launches. For example, `agentlaunch use litellm` makes LiteLLM the fallback for harnesses without their own saved profile. |
 | `agentlaunch set AGENT --profile PROFILE` | Save a profile for one harness. For example, `agentlaunch set codex --profile litellm` makes future Codex launches use LiteLLM unless you pass a different `--profile`. |
 | `agentlaunch network restricted\|internet` | Save the network policy for future sbx launches. In restricted mode, configured endpoint hosts are allowed and you can add extra hosts with repeatable `--allow HOST[:PORT]` options. Internet mode requests broad TCP access. |
+| `agentlaunch network allow --sandbox NAME --allow HOST[:PORT]` | Add a network allow rule to an existing sbx sandbox. Repeat `--allow` to add multiple rules. |
 
 ## Configure an endpoint and its profiles
 
@@ -151,6 +152,12 @@ agentlaunch network restricted
 ```
 
 These commands save the policy for subsequent sbx launches. Restricted mode adds each configured endpoint’s host and port plus the explicit allowlist. The kit, existing sbx global rules and organization policy still apply. Internet mode requests the sbx wildcard TCP allow rule. Launching with a different workspace, kit, access mode or set of effective network rules selects a distinct VM. Switching back reopens the previous VM and its history. `sbx ls` lists them. Inspect effective rules with `sbx policy ls SANDBOX`. Docker uses ordinary Docker networking. Loopback provider URLs are translated to `host.docker.internal` in both guest runtimes. On Linux Docker the proxy must listen on an address reachable from the bridge.
+
+Use the name from `sbx ls` to add a rule to an existing sandbox in place.
+
+```sh
+agentlaunch network allow --sandbox "$sandbox_name" --allow github.com:443
+```
 
 All profiles in a VM share its network policy. For native sbx authentication, provision and approve the host service/domain bindings described in agentenv before unattended creation. Claude may show its theme and workspace trust prompts on first interactive use. [Agentenv credential setup](../agentenv/README.md)
 
