@@ -5,7 +5,7 @@ import re
 import sys
 from pathlib import Path
 
-from .runtime import allow_network
+from .runtime import allow_network, running_workspace_sandbox
 from .providers import LaunchError, base, discover, model_ids, resolve
 from .state import directory, load, lock, save
 
@@ -142,12 +142,13 @@ EDIT = {
 
 def update(args):
     if args.command == "network" and args.mode == "allow":
-        if not args.sandbox or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", args.sandbox):
-            raise LaunchError("network allow requires a valid --sandbox NAME")
         rules = network_rules(args)
         if not rules:
             raise LaunchError("network allow requires at least one --allow HOST[:PORT]")
-        allow_network(args.sandbox, rules)
+        name = running_workspace_sandbox() if args.sandbox is None else args.sandbox
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
+            raise LaunchError("network allow requires a valid sandbox name")
+        allow_network(name, rules)
         return 0
     with lock(directory() / "config.lock"):
         config = load()

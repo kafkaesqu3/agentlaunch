@@ -35,14 +35,35 @@ def resources(config):
     return sorted(rules)
 
 
-def listing(*names):
-    """Find a sandbox by name, searching in the given order."""
+def sandbox_inventory():
     data = subprocess.check_output(["sbx", "ls", "--json"])
     items = json.loads(data)
     if not isinstance(items, list):
         raise LaunchError("sbx ls --json returned an invalid sandbox list")
-    listed = {item["name"]: item for item in items}
+    return items
+
+
+def listing(*names):
+    """Find a sandbox by name, searching in the given order."""
+    listed = {item["name"]: item for item in sandbox_inventory()}
     return next((listed[name] for name in names if name in listed), None)
+
+
+def running_workspace_sandbox():
+    workspace = str(Path.cwd())
+    matches = sorted(
+        item["name"]
+        for item in sandbox_inventory()
+        if workspace in item.get("workspaces", [])
+        and str(item.get("status", "")).lower() == "running"
+    )
+    if len(matches) == 1:
+        return matches[0]
+    if matches:
+        raise LaunchError(
+            f"multiple running sandboxes for {workspace}. Use --sandbox NAME ({', '.join(matches)})"
+        )
+    raise LaunchError(f"no running sandbox found for {workspace}. Use --sandbox NAME")
 
 
 def allow_network(name, rules):

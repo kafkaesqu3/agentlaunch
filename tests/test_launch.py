@@ -159,9 +159,40 @@ print(json.dumps(sys.argv[1:]))
                 ["policy", "allow", "network", "--sandbox", name, "github.com:443"],
             ],
         )
-        self.assertIn("--sandbox", self.run_cli("network", "allow", success=False))
         self.assertIn("--allow", self.run_cli("network", "allow", "--sandbox", name, success=False))
         self.assertEqual(self.config.read_bytes(), before)
+
+    def test_network_allow_infers_only_running_workspace_sandbox(self):
+        self.stub(
+            "sbx",
+            """
+import json, sys
+from pathlib import Path
+args = sys.argv[1:]
+if args == ["ls", "--json"]:
+    print(Path("inventory").read_text())
+else:
+    print(json.dumps(args))
+""",
+        )
+        inventory = self.root / "inventory"
+        workspace = str(self.root)
+        items = [
+            {"name": "other", "status": "running", "workspaces": ["/other"]},
+            {"name": "old", "status": "stopped", "workspaces": [workspace]},
+        ]
+        args = ("network", "allow", "--allow", "32.191.81.64")
+        inventory.write_text(json.dumps(items))
+        self.assertIn("no running sandbox", self.run_cli(*args, success=False))
+        items.append({"name": "jitsi", "status": "Running", "workspaces": [workspace]})
+        inventory.write_text(json.dumps(items))
+        self.assertEqual(
+            json.loads(self.run_cli(*args)),
+            ["policy", "allow", "network", "--sandbox", "jitsi", "32.191.81.64"],
+        )
+        items.append({"name": "jitsi-2", "status": "running", "workspaces": [workspace]})
+        inventory.write_text(json.dumps(items))
+        self.assertIn("jitsi, jitsi-2", self.run_cli(*args, success=False))
 
     def test_legacy_harness_profiles_keep_their_models_and_keys(self):
         config = json.loads(self.config.read_text())

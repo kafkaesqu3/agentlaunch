@@ -97,7 +97,10 @@ def parser():
     models.add_argument("--profile")
     net = commands.add_parser("network", help="save or update sbx network rules")
     net.add_argument("mode", choices=("restricted", "internet", "allow"))
-    net.add_argument("--sandbox", metavar="NAME", help="existing sbx sandbox to update in allow mode")
+    net.add_argument(
+        "--sandbox", metavar="NAME",
+        help="existing sandbox to update (allow mode defaults to the sole running workspace sandbox)",
+    )
     net.add_argument(
         "--allow",
         action="append",
