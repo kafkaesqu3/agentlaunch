@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -16,6 +17,18 @@ from .state import directory, lock, save
 ENTRY = "/opt/agentenv/docker/entrypoint.sh"
 DEFAULT_KIT = Path(__file__).resolve().parents[2] / "agentenv"
 MAX_SANDBOX_NAME_LENGTH = 63
+
+
+def sbx_path(path):
+    """Translate a host path for sbx, which is a Windows .exe when run from WSL."""
+    path = str(path)
+    exe = shutil.which("sbx")
+    if not (exe and os.path.realpath(exe).lower().endswith(".exe")):
+        return path
+    try:
+        return subprocess.check_output(["wslpath", "-w", path], text=True).strip()
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise LaunchError(f"cannot convert {path} to a Windows path for sbx: {exc}") from exc
 
 
 def interactive():
@@ -50,7 +63,7 @@ def listing(*names):
 
 
 def running_workspace_sandbox():
-    workspace = str(Path.cwd())
+    workspace = sbx_path(Path.cwd())
     matches = sorted(
         item["name"]
         for item in sandbox_inventory()
@@ -91,8 +104,14 @@ def sandbox(config):
     """
     kit = os.getenv("AGENTLAUNCH_KIT") or str(DEFAULT_KIT)
     if kit.startswith((".", "/", "~")):
-        kit = str(Path(kit).expanduser().resolve(strict=True))
-    ws = str(Path.cwd())
+        try:
+            kit = sbx_path(Path(kit).expanduser().resolve(strict=True))
+        except FileNotFoundError as exc:
+            raise LaunchError(
+                f"sbx kit not found: {kit}. Set AGENTLAUNCH_KIT to the agentenv kit "
+                "directory or an OCI reference"
+            ) from exc
+    ws = sbx_path(Path.cwd())
     rules = resources(config)
     identity = json.dumps([ws, kit, config["network"], rules])
     digest = hashlib.sha256(identity.encode()).hexdigest()[:16]

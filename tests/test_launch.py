@@ -410,3 +410,14 @@ class ProviderTests(unittest.TestCase):
         failing = patch.object(runtime.subprocess, "check_output", side_effect=OSError("no daemon"))
         with failing, self.assertRaisesRegex(OSError, "no daemon"):
             runtime.listing("example")
+
+    def test_sbx_path_converts_only_for_windows_exe(self):
+        with patch.object(runtime.shutil, "which", return_value="/x/sbx.exe"), patch.object(
+            runtime.os.path, "realpath", return_value="/x/sbx.exe"
+        ), patch.object(runtime.subprocess, "check_output", return_value="C:\\w\n") as call:
+            self.assertEqual(runtime.sbx_path("/mnt/c/w"), "C:\\w")
+            call.assert_called_once_with(["wslpath", "-w", "/mnt/c/w"], text=True)
+        with patch.object(runtime.shutil, "which", return_value="/x/sbx"), patch.object(
+            runtime.os.path, "realpath", return_value="/x/sbx"
+        ):
+            self.assertEqual(runtime.sbx_path("/mnt/c/w"), "/mnt/c/w")
