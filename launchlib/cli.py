@@ -178,10 +178,27 @@ def launch_shell(args, extra, config):
     return runtime.sbx(command, data)
 
 
+def sbx_profile(args, config, agent, selected, name):
+    """Return the profile and provider to use in an sbx guest, which never receives real keys."""
+    spec = config["providers"].get(name, {})
+    if name == "native" or spec.get("sbx_placeholder"):
+        return selected, name
+    if args.profile or config["defaults"].get(agent):
+        raise LaunchError(
+            f"{name} has no sbx credential. Run sbx secret set-custom --host <endpoint host> "
+            f"--env {spec.get('key_env', 'API_KEY')} --value <key>, then "
+            f"agentlaunch provider {name} --sbx-placeholder <PLACEHOLDER>"
+        )
+    print(f"agentlaunch: {name} has no sbx credential; using native login", file=sys.stderr)
+    return "native", "native"
+
+
 def execute(args, extra, config):
     agent = args.target or args.agent or config["default_agent"]
     selected = args.profile or config["defaults"].get(agent, config["default_profile"])
     name = provider_name(config, selected)
+    if args.runtime == "sbx":
+        selected, name = sbx_profile(args, config, agent, selected, name)
     if args.runtime in {"sbx", "docker"}:
         data = guest.snapshot(config, sbx=args.runtime == "sbx")
         command = ["agentlaunch", "launch", agent, "--host", "--profile", selected]

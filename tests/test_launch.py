@@ -421,3 +421,20 @@ class ProviderTests(unittest.TestCase):
             runtime.os.path, "realpath", return_value="/x/sbx"
         ):
             self.assertEqual(runtime.sbx_path("/mnt/c/w"), "/mnt/c/w")
+
+    def test_sbx_profile_falls_back_to_native_or_explains(self):
+        from argparse import Namespace
+
+        from launchlib import cli
+
+        config = {"providers": {"litellm": {"key_env": "K"}}, "defaults": {}}
+        args = Namespace(profile=None)
+        self.assertEqual(
+            cli.sbx_profile(args, config, "codex", "litellm", "litellm"), ("native", "native")
+        )
+        with self.assertRaisesRegex(providers.LaunchError, "sbx-placeholder"):
+            cli.sbx_profile(Namespace(profile="litellm"), config, "codex", "litellm", "litellm")
+        config["providers"]["litellm"]["sbx_placeholder"] = "sbx-cs-x"
+        self.assertEqual(
+            cli.sbx_profile(args, config, "codex", "litellm", "litellm"), ("litellm", "litellm")
+        )
