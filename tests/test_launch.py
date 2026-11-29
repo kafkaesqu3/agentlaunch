@@ -337,6 +337,32 @@ elif cmd[0] == "exec":
         inventory.write_text(json.dumps(items))
         self.assertIn("identity mismatch", self.run_cli(*args, success=False))
 
+    def test_internet_flag_applies_to_one_launch(self):
+        self.assertIn("only to sbx", self.run_cli("--host", "--internet", success=False))
+        self.env["AGENTLAUNCH_KIT"] = "test/kit"
+        self.stub(
+            "sbx",
+            """
+import json, sys
+from pathlib import Path
+cmd = sys.argv[1:]
+db = Path("inventory")
+items = json.loads(db.read_text()) if db.exists() else []
+if cmd[0] == "ls":
+    print(json.dumps(items))
+elif cmd[0] == "create":
+    items.append({"name": cmd[2], "id": "id" + cmd[2], "workspaces": [str(Path.cwd())]})
+    db.write_text(json.dumps(items))
+elif cmd[0] == "policy":
+    with Path("rules").open("a") as f:
+        print(json.dumps(cmd), file=f)
+""",
+        )
+        self.run_cli("shell", "--internet")
+        rules = [json.loads(line) for line in (self.root / "rules").read_text().splitlines()]
+        self.assertEqual(rules[-1][-1], "**")
+        self.assertEqual(json.loads(self.config.read_text())["network"], "restricted")
+
     def test_sandbox_reopens_existing_hash_only_name(self):
         self.env["AGENTLAUNCH_KIT"] = "test/kit"
         self.run_cli("network", "internet")

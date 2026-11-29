@@ -55,6 +55,9 @@ def parser():
         "--check-permissions", action="store_true", help="keep normal harness permissions in sbx"
     )
     permissions.add_argument("--skip-permissions", action="store_true", help=argparse.SUPPRESS)
+    launch.add_argument(
+        "--internet", action="store_true", help="allow broad sbx network access for this launch"
+    )
     launch.add_argument("--profile", "--provider", dest="profile", help="endpoint profile")
     launch.add_argument("--model", help="one-launch model override")
     use = commands.add_parser("use", help="save the common fallback profile")
@@ -238,6 +241,10 @@ def main():
         if args.command in EDIT:
             return update(args)
         config = load()
+        if args.command == "launch" and args.internet:
+            if args.runtime != "sbx":
+                raise LaunchError("--internet applies only to sbx launches")
+            config["network"] = "internet"
         if args.command in {"providers", "profiles"}:
             return show(config, args.command)
         if args.command == "models":
