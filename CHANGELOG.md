@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased
-- Name sbx sandboxes after the workspace folder only, not the whole Windows path under WSL.
+- Name sbx sandboxes `sbx-<folder>-<6-char hash>`, using only the workspace folder (not the whole Windows path under WSL).
 - Add `launch --internet` to request broad sbx network access for one launch without saving the policy.
 - Convert kit and workspace paths with `wslpath -w` when `sbx` is a Windows executable (WSL).
 - Report a missing sbx kit with the `AGENTLAUNCH_KIT` hint.

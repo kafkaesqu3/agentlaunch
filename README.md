@@ -139,7 +139,7 @@ A Messages-only enterprise endpoint can serve Claude and OpenCode directly. For 
 | `docker` | Runs `agentenv-base` with the current directory at `/workspace`. Each invocation gets a fresh container. Workspace edits persist. Container-local sessions end with removal. Override the image with `AGENTLAUNCH_IMAGE`. Bind-mount write access depends on the image user’s access to the host directory. |
 | `sbx` | Creates or reopens a persistent microVM from the sibling `agentenv` kit. Override with `AGENTLAUNCH_KIT` (absolute kit directory or OCI kit reference). Each launch runs the agentenv entrypoint in the mounted workspace. |
 
-New sbx sandboxes use names like `agentlaunch-my-project-<hash>` in `sbx ls`.
+New sbx sandboxes use names like `sbx-my-project-<hash>` in `sbx ls`.
 The project name comes from the current directory. Existing sandboxes reopen under their original
 names.
 

@@ -319,7 +319,7 @@ elif cmd[0] == "exec":
         inventory = self.root / "inventory"
         items = json.loads(inventory.read_text())
         self.assertEqual(len(items), 1)
-        self.assertRegex(items[0]["name"], r"^agentlaunch-my-project-x+-[0-9a-f]{16}$")
+        self.assertRegex(items[0]["name"], r"^sbx-my-project-x+-[0-9a-f]{6}$")
         self.assertLessEqual(len(items[0]["name"]), 63)
         self.assertEqual(
             json.loads(self.run_cli(*args, "--check-permissions")),

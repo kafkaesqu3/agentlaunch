@@ -122,10 +122,11 @@ def sandbox(config):
     identity = json.dumps([ws, kit, config["network"], rules])
     digest = hashlib.sha256(identity.encode()).hexdigest()[:16]
     legacy_name = "agentlaunch-" + digest
-    project_limit = MAX_SANDBOX_NAME_LENGTH - len(legacy_name) - 1
+    short = digest[:6]
+    project_limit = MAX_SANDBOX_NAME_LENGTH - len("sbx--") - len(short)
     project = project_slug(ws)[:project_limit].rstrip("-") or "workspace"
-    name = f"agentlaunch-{project}-{digest}"
-    # Keep the same record and lock for sandboxes created under either name.
+    name = f"sbx-{project}-{short}"
+    # Keep the record and lock keyed by the full legacy name; also reopen legacy-named sandboxes.
     record = directory() / "sandboxes" / (legacy_name + ".json")
     with lock(record.with_suffix(".lock")):
         vm = listing(name, legacy_name)
