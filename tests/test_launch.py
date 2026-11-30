@@ -437,6 +437,10 @@ class ProviderTests(unittest.TestCase):
         with failing, self.assertRaisesRegex(OSError, "no daemon"):
             runtime.listing("example")
 
+    def test_project_slug_uses_last_folder_of_windows_or_posix_path(self):
+        self.assertEqual(runtime.project_slug("C:\\Users\\d\\Projects\\My App\\"), "my-app")
+        self.assertEqual(runtime.project_slug("/home/d/my_proj"), "my-proj")
+
     def test_sbx_path_converts_only_for_windows_exe(self):
         with patch.object(runtime.shutil, "which", return_value="/x/sbx.exe"), patch.object(
             runtime.os.path, "realpath", return_value="/x/sbx.exe"

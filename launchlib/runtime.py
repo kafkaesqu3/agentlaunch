@@ -96,6 +96,12 @@ def _apply_sandbox_policy(vm, record, ws, rules):
         save(record, {"id": vm["id"], "ready": True})
 
 
+def project_slug(ws):
+    """Return the lowercase slug of a workspace's final folder, for POSIX or Windows paths."""
+    basename = re.split(r"[\\/]+", ws.rstrip("\\/"))[-1]
+    return re.sub(r"[^a-z0-9]+", "-", basename.lower()).strip("-")
+
+
 def sandbox(config):
     """Open the sandbox for the current workspace and network policy.
 
@@ -117,8 +123,7 @@ def sandbox(config):
     digest = hashlib.sha256(identity.encode()).hexdigest()[:16]
     legacy_name = "agentlaunch-" + digest
     project_limit = MAX_SANDBOX_NAME_LENGTH - len(legacy_name) - 1
-    project = re.sub(r"[^a-z0-9]+", "-", Path(ws).name.lower()).strip("-")
-    project = project[:project_limit].rstrip("-") or "workspace"
+    project = project_slug(ws)[:project_limit].rstrip("-") or "workspace"
     name = f"agentlaunch-{project}-{digest}"
     # Keep the same record and lock for sandboxes created under either name.
     record = directory() / "sandboxes" / (legacy_name + ".json")
