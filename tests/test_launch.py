@@ -389,6 +389,88 @@ else:
         )
         self.assertEqual(self.run_cli("shell"), name)
 
+    def test_linked_worktree_runs_on_clone_and_syncs_commits_back(self):
+        self.env["AGENTLAUNCH_KIT"] = "test/kit"
+        self.stub(
+            "sbx",
+            """
+import json, os, subprocess, sys
+from pathlib import Path
+cmd = sys.argv[1:]
+state = Path(__file__).parent
+db, clone = state / "inventory", state / "clone"
+items = json.loads(db.read_text()) if db.exists() else []
+if cmd[0] == "ls":
+    print(json.dumps(items))
+elif cmd[0] == "create":
+    assert cmd[3] == "--clone", cmd
+    source = cmd[-1]
+    subprocess.run(["git", "clone", "-q", source, str(clone)], check=True)
+    # Like sbx, point the clone's origin at the host's upstream, which is unreachable here.
+    bogus = "https://invalid.example/repo.git"
+    subprocess.run(["git", "-C", clone, "remote", "set-url", "origin", bogus], check=True)
+    subprocess.run(["git", "-C", source, "remote", "add", "sandbox-" + cmd[2], clone], check=True)
+    mounts = [f"{source}:{source}:ro"]  # the test host can read the "guest" mount path
+    items.append({"name": cmd[2], "id": "id", "workspaces": [source], "mounts": mounts})
+    db.write_text(json.dumps(items))
+elif cmd[0] == "exec" and "python3" in cmd:
+    sys.stdin.read()
+elif cmd[0] == "exec":
+    w = cmd[cmd.index("-w") + 1]
+    cwd = clone / os.path.relpath(w, items[0]["workspaces"][0])
+    run = cmd[cmd.index(w) + 2:]
+    if "/opt/agentenv/docker/entrypoint.sh" not in run:
+        sys.exit(subprocess.run(run, cwd=cwd).returncode)
+    n = len(list(cwd.glob("agent*")))
+    (cwd / f"agent{n}.txt").write_text("agent")
+    subprocess.run(["git", "add", "."], cwd=cwd, check=True)
+    subprocess.run(["git", "commit", "-qm", f"agent {n}"], cwd=cwd, check=True)
+    if os.environ.get("STUB_HOST_COMMIT"):
+        Path("host.txt").write_text("host")
+        subprocess.run(["git", "add", "host.txt"], check=True)
+        subprocess.run(["git", "commit", "-qm", "host"], check=True)
+    print(json.dumps([os.path.relpath(w, items[0]["workspaces"][0])] + run[1:]))
+""",
+        )
+        main, wt = self.root / "main", self.root / "wt"
+
+        def git(*args, cwd=main):
+            return subprocess.run(
+                ["git", *args], cwd=cwd, env=self.env, check=True, capture_output=True, text=True
+            ).stdout.strip()
+
+        main.mkdir()
+        git("init", "-q", "-b", "main")
+        git("config", "user.name", "Host Person")
+        git("config", "user.email", "host@example.com")
+        (main / "sub").mkdir()
+        (main / "sub" / "keep").write_text("")
+        git("add", ".")
+        git("commit", "-qm", "init")
+        git("worktree", "add", "-q", "-b", "feature", str(wt))
+        self.root = wt / "sub"
+
+        self.assertEqual(json.loads(self.run_cli("shell")), ["sub", "bash"])
+        self.assertEqual(git("log", "-1", "--format=%s", cwd=wt), "agent 0")
+        self.assertEqual(
+            git("log", "-1", "--format=%an <%ae> %cn <%ce>", cwd=wt),
+            "Host Person <host@example.com> Host Person <host@example.com>",
+        )
+        self.assertTrue((wt / "sub" / "agent0.txt").is_file())
+
+        self.env["STUB_HOST_COMMIT"] = "1"
+        self.run_cli("shell")
+        self.assertEqual(git("log", "-1", "--format=%s", cwd=wt), "host")
+        name = json.loads((self.root.parents[1] / "inventory").read_text())[0]["name"]
+        self.assertEqual(git("log", "-1", "--format=%s", f"sandbox-{name}/feature"), "agent 1")
+
+        git("config", "--unset", "user.email")
+        self.assertIn("user.email", self.run_cli("shell", success=False))
+        git("config", "user.email", "host@example.com")
+
+        git("switch", "-q", "--detach", cwd=wt)
+        self.assertIn("detached HEAD", self.run_cli("shell", success=False))
+
     def test_sandbox_guest_applies_harness_permissions(self):
         cases = (
             ("claude", "--dangerously-skip-permissions", ("-p", "hello")),
