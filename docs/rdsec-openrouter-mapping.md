@@ -1,56 +1,79 @@
 # rdsec model mapping: OpenRouter coverage
 
 Source: the saved catalog in the private agentlaunch config (`~/.config/agentlaunch/config.json`),
-provider `rdsec` (246 model IDs). Read-only review; no live endpoint calls were made because the
-stored `rdsec` credential is an sbx proxy placeholder, not a host token.
+provider `rdsec` (246 model IDs), cross-checked against the authoritative OpenRouter list the user
+pasted from the rdsec console (25 IDs). The stored `rdsec` credential is an sbx proxy placeholder,
+so no live endpoint calls were made.
 
-## Deterministic result
+## The 25 OpenRouter-routed models, checked against the catalog
 
-Model IDs that name OpenRouter in the catalog. These are the only mappings provable from stored data.
+"Suffix" is whether the catalog ID ends in `-openrouter`. Everything below was found in the `rdsec`
+catalog except where marked missing.
 
-| Model ID | Notes |
-| --- | --- |
-| `deepseek-v4-flash-0731-openrouter` | |
-| `deepseek-v4-pro-0813-openrouter` | |
-| `deepseek-v4.1-flash-1017-openrouter` | current session model |
-| `deepseek-v4.1-flash-openrouter` | |
-| `glm-5.2-openrouter` | |
-| `kimi-k3.1-pro-openrouter` | |
-| `voxtral-mini-transcribe-3-0-openrouter` | speech-to-text |
-| `voxtral-small-transcribe-3-0-openrouter` | speech-to-text |
+| Model ID | Suffix | In rdsec catalog | Upstream (from console) |
+| --- | --- | --- | --- |
+| `voxtral-small-transcribe-3-0-openrouter` | yes | yes | mistralai/voxtral-small-transcribe-3-0 |
+| `voxtral-mini-transcribe-3-0-openrouter` | yes | yes | mistralai/voxtral-mini-transcribe-3-0 |
+| `minimax-m3` | no | yes | minimax/minimax-m3 |
+| `qwen3.8-27b` | no | yes | qwen/qwen3.8-27b |
+| `nemotron-3-ultra-550b` | no | yes | nvidia/nemotron-3-ultra-550b-a55b |
+| `step-3.7-flash` | no | yes | stepfun/step-3.7-flash |
+| `ring-2.6-1t` | no | yes | inclusionai/ring-2.6-1t |
+| `mistral-medium-3.5` | no | yes | mistralai/mistral-medium-3-5 |
+| `rone-auto` | no | yes | openrouter/auto |
+| `jev-1.13` | no | yes | typesafe/jev-1.13 |
+| `jev-1.14` | no | **missing** | typesafe/jev-1.14 |
+| `microsoft-decision-1` | no | **missing** | microsoft/microsoft-decision-1 |
+| `microsoft-decision-1.1` | no | **missing** | microsoft/microsoft-decision-1.1 |
+| `deepseek-v4.1-flash-1017-openrouter` | yes | yes | deepseek/deepseek-v4.1-flash-1017 |
+| `qwen3.5-27b-openrouter` | yes | **missing** | qwen/qwen3.5-27b |
+| `qwen3.6-35b-a3b-openrouter` | yes | **missing** | qwen/qwen3.6-35b-a3b |
+| `gemma-4-31b-it-openrouter` | yes | **missing** | google/gemma-4-31b-it |
+| `deepseek-v4-pro-0813-openrouter` | yes | yes | deepseek/deepseek-v4-pro-0813 |
+| `deepseek-v4-flash-0731-openrouter` | yes | yes | deepseek/deepseek-v4-flash-0731 |
+| `glm-5.2-openrouter` | yes | yes | z-ai/glm-5.2 |
+| `muse-spark-open` | no | yes | meta/muse-spark-open |
+| `mistral-large-4` | no | yes | mistralai/mistral-large-4-0 |
+| `nemotron-3.5-super-vl` | no | yes | nvidia/nemotron-3.5-super-vl |
+| `step-5-preview` | no | yes | stepfun/step-5-preview |
+| `kimi-k3.1-pro-openrouter` | yes | yes | moonshotai/kimi-k3.1-pro |
 
-8 of 246.
+Result: 19 of 25 present. 9 carry the `-openrouter` suffix; 10 are bare but confirmed OpenRouter by
+the console. 6 are absent from the saved catalog: `jev-1.14`, `microsoft-decision-1`,
+`microsoft-decision-1.1`, `qwen3.5-27b-openrouter`, `qwen3.6-35b-a3b-openrouter`,
+`gemma-4-31b-it-openrouter`. None appear under any provider.
 
-## Inferred (not provable from stored data)
+### Suffix convention is applied inconsistently
 
-The catalog stores only model IDs during sync (`launchlib/providers.py`, `model_ids` drops the rest
-of the `/v1/models` row, including any `owned_by` field). Other suffix conventions in the catalog
-identify a supplier, and the same pattern suggests OpenRouter for the bare forms where an explicit
-variant exists. This is inference, not stored fact.
+The same upstream supplier is named two ways. Bare IDs confirmed OpenRouter by the console that have
+no `-openrouter` suffix:
 
-| Unsuffixed ID | Equivalent explicit ID |
-| --- | --- |
-| `deepseek-v4-flash-0731` | `deepseek-v4-flash-0731-openrouter` |
-| `deepseek-v4-pro-0813` | `deepseek-v4-pro-0813-openrouter` |
-| `deepseek-v4.1-flash-1017` | `deepseek-v4.1-flash-1017-openrouter` |
-| `deepseek-v4.1-flash` | `deepseek-v4.1-flash-openrouter` |
-| `glm-5.2` | `glm-5.2-openrouter` |
-| `kimi-k3.1-pro` | `kimi-k3.1-pro-openrouter` |
+`minimax-m3`, `qwen3.8-27b`, `nemotron-3-ultra-550b`, `step-3.7-flash`, `ring-2.6-1t`,
+`mistral-medium-3.5`, `rone-auto`, `jev-1.13`, `muse-spark-open`, `mistral-large-4`,
+`nemotron-3.5-super-vl`, `step-5-preview`.
 
-Not resolvable by naming: 147 IDs with no supplier suffix (e.g. `claude-sonnet-5`,
-`gpt-5.4-mini`, `gemini-3.5-flash`, `mistral-large-4`), plus different-looking variants such as
-`deepseek-v4.1-flash-1017-dbs` and `claude-4.7-opus-v1-gateway`.
+Conversely, `qwen3.5-27b-openrouter`, `qwen3.6-35b-a3b-openrouter` and `gemma-4-31b-it-openrouter`
+use the suffix while the catalog only has the `-gmi-ray` forms of those models
+(`qwen3.5-27b-gmi-ray`, `qwen3.6-35b-a3b-gmi-ray`, `gemma-4-31b-it-gmi-ray`).
+
+One catalog ID is marked `-openrouter` but is not in the console list: `deepseek-v4.1-flash-openrouter`.
 
 ## Other providers
 
 - `rdsec-ccug` (57 IDs) is a strict subset of `rdsec`; its only OpenRouter ID is `deepseek-v4.1-flash-openrouter`.
-- `litellm` carries the same 246 IDs with an `rdsec/` prefix plus `dgx/` and `mother/` models; the
-  OpenRouter set is identical. It is a gateway in front of the same deployments, so it does not add
-  supplier information.
+- `litellm` mirrors the 246 `rdsec/` IDs identically, so the same gaps and the same bare-name
+  inconsistencies apply there.
 
-## To complete the mapping
+## What agentlaunch does with this
 
-Need one of:
+The catalog stores only model IDs. `launchlib/providers.py` (`model_ids`) drops the rest of each
+`/v1/models` row, including any `owned_by`/supplier field, so supplier routing cannot be recovered
+from agentlaunch's saved state. Any marking has to come from an external source (the console list or
+an `owned_by` response).
 
-- a host credential or endpoint response exposing supplier/`owned_by` metadata for the unsuffixed IDs, or
-- an authoritative rdsec routing table mapping model IDs to suppliers.
+## To close the gaps
+
+1. Re-run `agentlaunch update rdsec` to pick up the 6 missing models, or confirm the console is
+   showing models the endpoint does not serve.
+2. To make supplier explicit rather than name-based, keep `owned_by` during sync and surface it in
+   `agentlaunch models`. That is a provider-sync change, not this review.
