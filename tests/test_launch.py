@@ -468,3 +468,21 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(
             cli.sbx_profile(args, config, "codex", "litellm", "litellm"), ("litellm", "litellm")
         )
+
+    def test_openrouter_models_filtered_from_rdsec(self):
+        models = [
+            "claude-sonnet-5",
+            "deepseek-v4.1-flash-openrouter",
+            "minimax-m3",
+            "gpt-5.4-mini",
+            "step-5-preview",
+            "mistral-large-4",
+            "glm-5.2-openrouter",
+            "gemini-3.5-flash",
+        ]
+        filtered_rdsec = providers.filter_openrouter_models(models, "rdsec")
+        self.assertEqual(filtered_rdsec, ["claude-sonnet-5", "gpt-5.4-mini", "gemini-3.5-flash"])
+        filtered_ccug = providers.filter_openrouter_models(models, "rdsec-ccug")
+        self.assertEqual(filtered_ccug, ["claude-sonnet-5", "gpt-5.4-mini", "gemini-3.5-flash"])
+        filtered_other = providers.filter_openrouter_models(models, "litellm")
+        self.assertEqual(filtered_other, models)
