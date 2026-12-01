@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from .runtime import allow_network, running_workspace_sandbox
-from .providers import LaunchError, base, discover, model_ids, resolve
+from .providers import LaunchError, base, discover, filter_openrouter_models, model_ids, resolve
 from .state import directory, load, lock, save
 
 
@@ -124,7 +124,7 @@ def sync(args, config):
     name = provider_name(config, args.name or args.profile)
     if name == "native":
         raise LaunchError("native catalogs are managed by the harness")
-    models = discover(resolve(name, config))
+    models = filter_openrouter_models(discover(resolve(name, config)), name)
     config["providers"][name]["models"] = models
     return f"{name}: {len(models)} models"
 

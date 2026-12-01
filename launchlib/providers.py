@@ -123,6 +123,27 @@ def model_ids(data):
     return list(dict.fromkeys(valid))
 
 
+def filter_openrouter_models(models, provider_name):
+    """Remove OpenRouter-routed models from rdsec and rdsec-ccug catalogs."""
+    if provider_name not in ("rdsec", "rdsec-ccug"):
+        return models
+    openrouter_bare = {
+        "minimax-m3",
+        "qwen3.8-27b",
+        "nemotron-3-ultra-550b",
+        "step-3.7-flash",
+        "ring-2.6-1t",
+        "mistral-medium-3.5",
+        "rone-auto",
+        "jev-1.13",
+        "muse-spark-open",
+        "mistral-large-4",
+        "nemotron-3.5-super-vl",
+        "step-5-preview",
+    }
+    return [m for m in models if not m.endswith("-openrouter") and m not in openrouter_bare]
+
+
 def _page(url, headers):
     request = Request(url, headers=headers)
     try:
