@@ -8,7 +8,7 @@ import sys
 
 from . import guest, runtime
 from .configure import EDIT, provider_name, show, update
-from .harness import BUILD, unattended_args
+from .harness import BUILD, TIERS, unattended_args
 from .providers import LaunchError, MissingCredential, choose, discover, resolve
 from .state import load
 
@@ -89,6 +89,8 @@ def parser():
     p.add_argument("name")
     p.add_argument("--model", help="default model for this profile")
     p.add_argument("--provider")
+    for tier in TIERS:
+        p.add_argument(f"--{tier}", help=f"model for Claude's {tier} tier in this profile")
     p.add_argument("--models", nargs="*", help="profile picker shortlist, empty uses full catalog")
     commands.add_parser("profiles", help="list profiles and mark the default")
     sync = commands.add_parser("update", aliases=["sync"], help="refresh the saved model catalog")
@@ -160,7 +162,11 @@ def local_command(config, selected, agent, model):
         print(f"agentlaunch: {exc} Continuing with the harness's own login.", file=sys.stderr)
         return native(agent, "host", model)
     models = profile.get("models") or config["providers"][name].get("models") or discover(gw)
-    return BUILD[agent](gw, models, choose(models, agent, model))
+    chosen = choose(models, agent, model)
+    if agent == "claude":
+        tiers = config["providers"][name].get("tiers", {}) | profile.get("tiers", {})
+        return BUILD[agent](gw, models, chosen, tiers)
+    return BUILD[agent](gw, models, chosen)
 
 
 def list_models(config, name):
