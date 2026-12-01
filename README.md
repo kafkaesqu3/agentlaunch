@@ -151,7 +151,7 @@ agentlaunch network internet
 agentlaunch network restricted
 ```
 
-Pass `--internet` to `agentlaunch launch` (or `agentlaunch shell`) to use internet mode for that one sbx launch without changing the saved policy.
+After a harness exits in sbx or Docker, you land in Bash inside the guest (Ctrl+D leaves).\n\nPass `--internet` to `agentlaunch launch` (or `agentlaunch shell`) to use internet mode for that one sbx launch without changing the saved policy.
 
 These commands save the policy for subsequent sbx launches. Restricted mode adds each configured endpoint’s host and port plus the explicit allowlist. The kit, existing sbx global rules and organization policy still apply. Internet mode requests the sbx wildcard TCP allow rule. Launching with a different workspace, kit, access mode or set of effective network rules selects a distinct VM. Switching back reopens the previous VM and its history. `sbx ls` lists them. Inspect effective rules with `sbx policy ls SANDBOX`. Docker uses ordinary Docker networking. Loopback provider URLs are translated to `host.docker.internal` in both guest runtimes. On Linux Docker the proxy must listen on an address reachable from the bridge.
 
