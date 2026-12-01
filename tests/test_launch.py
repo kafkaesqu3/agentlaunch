@@ -303,6 +303,7 @@ elif cmd[0] == "exec":
         data = json.load(sys.stdin)["config"]
         assert data["providers"]["demo"]["api_key"] == "sbx-cs-test-placeholder"
         assert "test-credential" not in json.dumps(data)
+        assert "workspaces" not in data
         assert "unrelated-host-key" not in json.dumps(data)
         assert "key_env" not in data["providers"]["litellm"]
     else:

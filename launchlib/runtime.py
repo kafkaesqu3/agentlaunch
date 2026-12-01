@@ -35,9 +35,9 @@ def interactive():
     return ["-it"] if sys.stdin.isatty() and sys.stdout.isatty() else ["-i"]
 
 
-def workspace_network(config, ws):
-    """Return the network mode and extra allow rules saved for one workspace."""
-    saved = config["workspaces"].get(ws, {})
+def workspace_network(config, ws=None):
+    """Return the network mode and extra allow rules saved for a workspace (default: cwd)."""
+    saved = config["workspaces"].get(ws or sbx_path(Path.cwd()), {})
     return {"network": saved.get("network", "restricted"), "allow": saved.get("allow", [])}
 
 
@@ -108,7 +108,7 @@ def project_slug(ws):
     return re.sub(r"[^a-z0-9]+", "-", basename.lower()).strip("-")
 
 
-def sandbox(config):
+def sandbox(config, net):
     """Open the sandbox for the current workspace and network policy.
 
     Returns:
@@ -124,7 +124,6 @@ def sandbox(config):
                 "directory or an OCI reference"
             ) from exc
     ws = sbx_path(Path.cwd())
-    net = workspace_network(config, ws)
     rules = resources(config, net)
     identity = json.dumps([ws, kit, net["network"], rules])
     digest = hashlib.sha256(identity.encode()).hexdigest()[:16]
@@ -189,8 +188,9 @@ def docker(args, env, config):
         subprocess.run(["docker", "rm", "-f", container], stdout=subprocess.DEVNULL, check=True)
 
 
-def sbx(args, config):
-    name, guest = sandbox(config)
+def sbx(args, config, net):
+    """Run args in the sbx VM for the current workspace and the host-side network policy net."""
+    name, guest = sandbox(config, net)
     subprocess.run(
         ["sbx", "exec", "-i", name, "python3", "-I", "-c", BOOTSTRAP],
         input=packet(config),

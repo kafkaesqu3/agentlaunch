@@ -183,7 +183,7 @@ def launch_shell(args, extra, config):
     data = guest.snapshot(config, sbx=args.runtime == "sbx")
     if args.runtime == "docker":
         return runtime.docker(command, {}, data)
-    return runtime.sbx(command, data)
+    return runtime.sbx(command, data, runtime.workspace_network(config))
 
 
 def sbx_profile(args, config, agent, selected, name):
@@ -215,7 +215,8 @@ def execute(args, extra, config):
         if args.runtime == "sbx":
             if not args.check_permissions:
                 command.append("--skip-permissions")
-            return runtime.sbx([*command, "--", *extra], data)
+            net = runtime.workspace_network(config)
+            return runtime.sbx([*command, "--", *extra], data, net)
         command += ["--", *extra]
         env = {}
         if name == "native":

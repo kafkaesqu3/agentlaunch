@@ -49,6 +49,7 @@ def snapshot(config, *, sbx=False):
     """Project provider URLs and runtime-specific credentials into a guest config."""
     result = copy.deepcopy(config)
     result.pop("host_imports", None)
+    result.pop("workspaces", None)  # host paths and network policy stay out of guests
     for name, spec in result["providers"].items():
         spec["url"] = guest_url(endpoint(spec), "guest")
         spec.pop("url_env", None)
