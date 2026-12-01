@@ -60,8 +60,7 @@ def load():
         "default_profile": "litellm",
         "defaults": {},
         "model_preferences": {},
-        "network": "restricted",
-        "allow": [],
+        "workspaces": {},
         "providers": copy.deepcopy(PRESETS),
         "profiles": {},
     }

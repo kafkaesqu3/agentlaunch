@@ -39,7 +39,7 @@ Start with `agentlaunch profiles` if you want to see what you can launch with, o
 | `agentlaunch update [NAME]` or `agentlaunch sync [NAME]` | Fetch and save the provider's latest model catalog. Pass a profile name to refresh its underlying provider, or omit the name to refresh the provider behind the common fallback profile. Existing profile shortlists are preserved. |
 | `agentlaunch use PROFILE` | Save the common fallback for future launches. For example, `agentlaunch use litellm` makes LiteLLM the fallback for harnesses without their own saved profile. |
 | `agentlaunch set AGENT --profile PROFILE` | Save a profile for one harness. For example, `agentlaunch set codex --profile litellm` makes future Codex launches use LiteLLM unless you pass a different `--profile`. |
-| `agentlaunch network restricted\|internet` | Save the network policy for future sbx launches. In restricted mode, configured endpoint hosts are allowed and you can add extra hosts with repeatable `--allow HOST[:PORT]` options. Internet mode requests broad TCP access. |
+| `agentlaunch network restricted\|internet` | Save the network policy for the current workspace's future sbx launches. Other workspaces keep their own policy (default: restricted). In restricted mode, configured endpoint hosts are allowed and you can add extra hosts with repeatable `--allow HOST[:PORT]` options. Internet mode requests broad TCP access. |
 | `agentlaunch network allow --allow HOST[:PORT] [--sandbox NAME]` | Add a network allow rule to an existing sbx sandbox. Repeat `--allow` to add multiple rules. |
 
 ## Configure an endpoint and its profiles
@@ -153,7 +153,7 @@ agentlaunch network restricted
 
 Pass `--internet` to `agentlaunch launch` (or `agentlaunch shell`) to use internet mode for that one sbx launch without changing the saved policy.
 
-These commands save the policy for subsequent sbx launches. Restricted mode adds each configured endpoint’s host and port plus the explicit allowlist. The kit, existing sbx global rules and organization policy still apply. Internet mode requests the sbx wildcard TCP allow rule. Launching with a different workspace, kit, access mode or set of effective network rules selects a distinct VM. Switching back reopens the previous VM and its history. `sbx ls` lists them. Inspect effective rules with `sbx policy ls SANDBOX`. Docker uses ordinary Docker networking. Loopback provider URLs are translated to `host.docker.internal` in both guest runtimes. On Linux Docker the proxy must listen on an address reachable from the bridge.
+These commands save the policy for the current workspace only, for subsequent sbx launches there. Restricted mode adds each configured endpoint’s host and port plus the explicit allowlist. The kit, existing sbx global rules and organization policy still apply. Internet mode requests the sbx wildcard TCP allow rule. Launching with a different workspace, kit, access mode or set of effective network rules selects a distinct VM. Switching back reopens the previous VM and its history. `sbx ls` lists them. Inspect effective rules with `sbx policy ls SANDBOX`. Docker uses ordinary Docker networking. Loopback provider URLs are translated to `host.docker.internal` in both guest runtimes. On Linux Docker the proxy must listen on an address reachable from the bridge.
 
 From a workspace with exactly one running sandbox, add a rule in place with
 `agentlaunch network allow --allow github.com:443`. If several running sandboxes

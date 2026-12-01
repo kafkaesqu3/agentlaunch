@@ -35,10 +35,16 @@ def interactive():
     return ["-it"] if sys.stdin.isatty() and sys.stdout.isatty() else ["-i"]
 
 
-def resources(config):
-    if config["network"] == "internet":
+def workspace_network(config, ws):
+    """Return the network mode and extra allow rules saved for one workspace."""
+    saved = config["workspaces"].get(ws, {})
+    return {"network": saved.get("network", "restricted"), "allow": saved.get("allow", [])}
+
+
+def resources(config, net):
+    if net["network"] == "internet":
         return ["**"]
-    rules = set(config["allow"])
+    rules = set(net["allow"])
     for spec in config["providers"].values():
         parts = urlsplit(spec["url"])
         host = parts.hostname
@@ -118,8 +124,9 @@ def sandbox(config):
                 "directory or an OCI reference"
             ) from exc
     ws = sbx_path(Path.cwd())
-    rules = resources(config)
-    identity = json.dumps([ws, kit, config["network"], rules])
+    net = workspace_network(config, ws)
+    rules = resources(config, net)
+    identity = json.dumps([ws, kit, net["network"], rules])
     digest = hashlib.sha256(identity.encode()).hexdigest()[:16]
     legacy_name = "agentlaunch-" + digest
     short = digest[:6]

@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 from . import guest, runtime
 from .configure import EDIT, provider_name, show, update
@@ -248,7 +249,9 @@ def main():
         if args.command == "launch" and args.internet:
             if args.runtime != "sbx":
                 raise LaunchError("--internet applies only to sbx launches")
-            config["network"] = "internet"
+            ws = runtime.sbx_path(Path.cwd())
+            net = runtime.workspace_network(config, ws)
+            config["workspaces"][ws] = {**net, "network": "internet"}
         if args.command in {"providers", "profiles"}:
             return show(config, args.command)
         if args.command == "models":

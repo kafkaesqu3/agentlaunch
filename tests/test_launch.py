@@ -132,9 +132,20 @@ elif cmd[0] == "rm":
         self.assertIn("GET ", self.run_cli("sync", "work", success=False))
         self.assertEqual(self.config.read_bytes(), before)
 
+    def test_network_mode_is_saved_per_workspace(self):
+        self.run_cli("network", "internet")
+        other = self.root / "other"
+        other.mkdir()
+        self.root = other
+        self.run_cli("network", "restricted", "--allow", "github.com:443")
+        saved = json.loads(self.config.read_text())["workspaces"]
+        self.assertEqual(saved[str(other)]["network"], "restricted")
+        self.assertEqual(saved[str(other.parent)]["network"], "internet")
+
     def test_network_update_and_invalid_model(self):
         self.run_cli("network", "restricted", "--allow", "github.com:443")
-        self.assertEqual(json.loads(self.config.read_text())["allow"], ["github.com:443"])
+        saved = json.loads(self.config.read_text())["workspaces"]
+        self.assertEqual(saved[str(self.root)]["allow"], ["github.com:443"])
         error = self.run_cli("--host", "--profile", "work", "--model", "missing", success=False)
         self.assertIn("absent", error)
 
@@ -361,7 +372,7 @@ elif cmd[0] == "policy":
         self.run_cli("shell", "--internet")
         rules = [json.loads(line) for line in (self.root / "rules").read_text().splitlines()]
         self.assertEqual(rules[-1][-1], "**")
-        self.assertEqual(json.loads(self.config.read_text())["network"], "restricted")
+        self.assertEqual(json.loads(self.config.read_text())["workspaces"], {})
 
     def test_sandbox_reopens_existing_hash_only_name(self):
         self.env["AGENTLAUNCH_KIT"] = "test/kit"

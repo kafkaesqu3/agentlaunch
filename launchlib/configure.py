@@ -5,7 +5,7 @@ import re
 import sys
 from pathlib import Path
 
-from .runtime import allow_network, running_workspace_sandbox
+from .runtime import allow_network, running_workspace_sandbox, sbx_path
 from .providers import LaunchError, base, discover, filter_openrouter_models, model_ids, resolve
 from .state import directory, load, lock, save
 
@@ -109,7 +109,8 @@ def network_rules(args):
 def network(args, config):
     if args.sandbox is not None:
         raise LaunchError("--sandbox requires network allow")
-    config.update(network=args.mode, allow=network_rules(args))
+    ws = sbx_path(Path.cwd())
+    config["workspaces"][ws] = {"network": args.mode, "allow": network_rules(args)}
 
 
 def provider_name(config, name):
