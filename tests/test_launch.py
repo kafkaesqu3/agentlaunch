@@ -503,3 +503,32 @@ class MissingCredentialTests(unittest.TestCase):
             with patch("sys.stderr", io.StringIO()):
                 cmd, _ = cli.local_command(config, config["default_profile"], "opencode", None)
         self.assertEqual(cmd[0], "opencode")
+
+
+class KeepShellTests(unittest.TestCase):
+    def run_wrapper(self, harness_body, sigint=False):
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = Path(tmp) / "entry.sh"
+            entry.write_text('#!/bin/bash\n[ "$1" = bash ] && { echo SHELL; exit 0; }\n'
+                             + harness_body + "\n")
+            entry.chmod(0o755)
+            cmd = runtime.entry(["agent"], True)
+            cmd[3] = str(entry)
+            proc = subprocess.Popen(
+                cmd, stdout=subprocess.PIPE, text=True, start_new_session=True
+            )
+            if sigint:
+                import signal, time
+                time.sleep(0.5)
+                os.killpg(proc.pid, signal.SIGINT)
+            return proc.communicate(timeout=10)[0]
+
+    def test_without_keep_shell_runs_entrypoint_directly(self):
+        self.assertEqual(runtime.entry(["a", "b"], False), [runtime.ENTRY, "a", "b"])
+
+    def test_shell_follows_harness_exit(self):
+        self.assertEqual(self.run_wrapper("echo AGENT; exit 3"), "AGENT\nSHELL\n")
+
+    def test_shell_follows_harness_killed_by_interrupt(self):
+        out = self.run_wrapper("echo AGENT; sleep 5", sigint=True)
+        self.assertEqual(out, "AGENT\nSHELL\n")
