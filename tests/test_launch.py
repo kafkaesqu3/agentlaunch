@@ -468,3 +468,21 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(
             cli.sbx_profile(args, config, "codex", "litellm", "litellm"), ("litellm", "litellm")
         )
+
+
+class MissingCredentialTests(unittest.TestCase):
+    def test_missing_key_falls_back_to_harness_login(self):
+        from launchlib import cli
+
+        config = {
+            "default_profile": "litellm",
+            "defaults": {},
+            "model_preferences": {},
+            "providers": {"litellm": dict(providers.PRESETS["litellm"])},
+            "profiles": {},
+        }
+        with patch.dict(os.environ, {}, clear=False) as env:
+            env.pop("LITELLM_MASTER_KEY", None)
+            with patch("sys.stderr", io.StringIO()):
+                cmd, _ = cli.local_command(config, config["default_profile"], "opencode", None)
+        self.assertEqual(cmd[0], "opencode")

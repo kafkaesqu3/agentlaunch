@@ -9,7 +9,7 @@ import sys
 from . import guest, runtime
 from .configure import EDIT, provider_name, show, update
 from .harness import BUILD, unattended_args
-from .providers import LaunchError, choose, discover, resolve
+from .providers import LaunchError, MissingCredential, choose, discover, resolve
 from .state import load
 
 LAUNCH_TARGETS = (*BUILD, "shell")
@@ -154,7 +154,11 @@ def local_command(config, selected, agent, model):
     model = model or profile.get("model") or preferred
     if name == "native":
         return native(agent, "host", model)
-    gw = resolve(name, config)
+    try:
+        gw = resolve(name, config)
+    except MissingCredential as exc:
+        print(f"agentlaunch: {exc} Continuing with the harness's own login.", file=sys.stderr)
+        return native(agent, "host", model)
     models = profile.get("models") or config["providers"][name].get("models") or discover(gw)
     return BUILD[agent](gw, models, choose(models, agent, model))
 
