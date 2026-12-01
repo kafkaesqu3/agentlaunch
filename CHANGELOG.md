@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Add `profile --haiku/--sonnet/--opus ID` so a profile pins the models Claude's tier aliases resolve to, instead of relying on name matching or `cc-switch`. A `tiers` map on a provider applies to launches that use the provider name; a profile's tiers override it per tier.
 - Open Bash in the sbx or Docker guest after a harness exits, instead of returning straight to the host.
 - Fall back to the harness's own login when a provider credential is missing, instead of failing the launch.
 - Name sbx sandboxes `sbx-<folder>-<6-char hash>`, using only the workspace folder (not the whole Windows path under WSL).

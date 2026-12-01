@@ -52,6 +52,46 @@ class ProfileTests(unittest.TestCase):
         binary.chmod(0o755)
         self.env["PATH"] = str(self.root) + ":" + self.env["PATH"]
 
+    def test_profile_tiers_set_claude_default_models(self):
+        self.run_cli("profile", "tiered", "--provider", "demo", "--sonnet", "team/two")
+        self.stub(
+            "claude",
+            """
+import os
+print(os.environ["ANTHROPIC_DEFAULT_SONNET_MODEL"], os.environ["ANTHROPIC_DEFAULT_HAIKU_MODEL"])
+""",
+        )
+        out = self.run_cli("claude", "--host", "--profile", "tiered", "--model", "one")
+        self.assertEqual(out.split(), ["team/two", "one"])
+
+    def test_provider_tiers_apply_unless_the_profile_overrides_them(self):
+        config = json.loads(self.config.read_text())
+        config["providers"]["demo"]["tiers"] = {"haiku": "team/two", "sonnet": "team/two"}
+        self.config.write_text(json.dumps(config))
+        self.run_cli("profile", "over", "--provider", "demo", "--sonnet", "one")
+        self.stub(
+            "claude",
+            """
+import os
+print(os.environ["ANTHROPIC_DEFAULT_HAIKU_MODEL"], os.environ["ANTHROPIC_DEFAULT_SONNET_MODEL"])
+""",
+        )
+        inherited = self.run_cli("claude", "--host", "--profile", "demo").split()
+        overridden = self.run_cli("claude", "--host", "--profile", "over").split()
+        self.assertEqual(inherited, ["team/two", "team/two"])
+        self.assertEqual(overridden, ["team/two", "one"])
+
+    def test_profile_tier_must_exist_in_catalog_and_shortlist(self):
+        self.run_cli("profile", "bad", "--provider", "demo", "--opus", "x")
+        self.stub("claude", "")
+        failure = self.run_cli("claude", "--host", "--profile", "bad", success=False)
+        self.assertIn("tier model 'x' is absent", failure)
+        short = self.run_cli(
+            "profile", "short", "--provider", "demo", "--models", "one", "--haiku", "team/two",
+            success=False,
+        )
+        self.assertIn("tier models must be listed", short)
+
     def test_selected_shortlist_is_used_on_host_launch(self):
         self.run_cli("use", "work")
         self.stub(

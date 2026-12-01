@@ -77,15 +77,21 @@ def profile(args, config):
     if args.provider and args.provider != item.get("provider"):
         item.pop("models", None)
         item.pop("model", None)
+        item.pop("tiers", None)
     for key in ("provider", "model"):
         if value := getattr(args, key):
             item[key] = value
+    for tier in TIERS:
+        if value := getattr(args, tier):
+            item.setdefault("tiers", {})[tier] = value
     if "provider" not in item:
         raise LaunchError("new profiles require --provider")
     check_provider(item["provider"], config)
     set_models(item, args.models)
     if item.get("models") and item.get("model") and item["model"] not in item["models"]:
         raise LaunchError("profile default --model must be listed in --models")
+    if item.get("models") and not set(item.get("tiers", {}).values()) <= set(item["models"]):
+        raise LaunchError("profile tier models must be listed in --models")
     return item
 
 
