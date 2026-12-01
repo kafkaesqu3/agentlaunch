@@ -17,6 +17,8 @@ from .state import directory, lock, save
 ENTRY = "/opt/agentenv/docker/entrypoint.sh"
 DEFAULT_KIT = Path(__file__).resolve().parents[2] / "agentenv"
 MAX_SANDBOX_NAME_LENGTH = 63
+# $0 is ENTRY. The INT handler keeps this wrapper alive when the harness dies of Ctrl+C.
+KEEP_SHELL = 'trap : INT; "$0" "$@"; trap - INT; exec "$0" bash -l'
 
 
 def sbx_path(path):
@@ -29,6 +31,13 @@ def sbx_path(path):
         return subprocess.check_output(["wslpath", "-w", path], text=True).strip()
     except (OSError, subprocess.CalledProcessError) as exc:
         raise LaunchError(f"cannot convert {path} to a Windows path for sbx: {exc}") from exc
+
+
+def entry(args, keep_shell):
+    """Return the guest command, optionally falling through to Bash after the harness exits."""
+    if keep_shell:
+        return ["bash", "-c", KEEP_SHELL, ENTRY, *args]
+    return [ENTRY, *args]
 
 
 def interactive():
@@ -163,7 +172,7 @@ def host(args, env):
     os.execvpe(args[0], args, current | env)
 
 
-def docker(args, env, config):
+def docker(args, env, config, keep_shell=False):
     ws = str(Path.cwd())
     if ":" in ws:
         raise LaunchError("Docker workspace paths containing a colon are unsupported")
@@ -182,13 +191,13 @@ def docker(args, env, config):
         for key in env:
             command.extend(["-e", key])
         return subprocess.run(
-            command + [container, ENTRY, *args], env=os.environ | env, check=False
+            command + [container, *entry(args, keep_shell)], env=os.environ | env, check=False
         ).returncode
     finally:
         subprocess.run(["docker", "rm", "-f", container], stdout=subprocess.DEVNULL, check=True)
 
 
-def sbx(args, config, net):
+def sbx(args, config, net, keep_shell=False):
     """Run args in the sbx VM for the current workspace and the host-side network policy net."""
     name, guest = sandbox(config, net)
     subprocess.run(
@@ -196,5 +205,5 @@ def sbx(args, config, net):
         input=packet(config),
         check=True,
     )
-    cmd = ["sbx", "exec", *interactive(), "-w", guest, name, ENTRY, *args]
+    cmd = ["sbx", "exec", *interactive(), "-w", guest, name, *entry(args, keep_shell)]
     return subprocess.run(cmd, check=False).returncode

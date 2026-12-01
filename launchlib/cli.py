@@ -216,13 +216,13 @@ def execute(args, extra, config):
             if not args.check_permissions:
                 command.append("--skip-permissions")
             net = runtime.workspace_network(config)
-            return runtime.sbx([*command, "--", *extra], data, net)
+            return runtime.sbx([*command, "--", *extra], data, net, keep_shell=True)
         command += ["--", *extra]
         env = {}
         if name == "native":
             command, env = native(agent, "docker", args.model)
             command.extend(extra)
-        return runtime.docker(command, env, data)
+        return runtime.docker(command, env, data, keep_shell=True)
     cmd, env = local_command(config, selected, agent, args.model)
     cmd.extend(unattended_args(agent, extra) if args.skip_permissions else extra)
     if agent == "opencode" and (
