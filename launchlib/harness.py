@@ -6,13 +6,21 @@ from importlib.resources import files
 from .providers import LaunchError
 
 
-def claude(gw, models, model):
+TIERS = ("haiku", "sonnet", "opus")
+
+
+def claude(gw, models, model, tiers=None):
+    """Build Claude's command and env; explicit tier models beat the name heuristic."""
+    tiers = tiers or {}
+    missing = [m for m in tiers.values() if m not in models]
+    if missing:
+        raise LaunchError(f"tier model {missing[0]!r} is absent. Run agentlaunch models")
     picker = {"replaceBuiltInOptions": True, "options": [{"model": m, "label": m} for m in models]}
     env = {"ANTHROPIC_BASE_URL": gw.url, "ANTHROPIC_MODEL": model}
     env["ANTHROPIC_API_KEY" if gw.api_key_header else "ANTHROPIC_AUTH_TOKEN"] = gw.key
-    for role in ("HAIKU", "SONNET", "OPUS"):
-        env["ANTHROPIC_DEFAULT_" + role + "_MODEL"] = next(
-            (m for m in models if role.lower() in m.lower()), model
+    for tier in TIERS:
+        env["ANTHROPIC_DEFAULT_" + tier.upper() + "_MODEL"] = tiers.get(tier) or next(
+            (m for m in models if tier in m.lower()), model
         )
     return ["claude", "--model", model, "--settings", json.dumps({"modelPicker": picker})], env
 
