@@ -216,14 +216,31 @@ def sandbox(config, net):
             save(record, {"id": vm["id"], "ready": False})
         _apply_sandbox_policy(vm, record, source, rules)
         mounts = vm.get("mounts", [])
-        guest = next((m[len(ws) + 1 :] for m in mounts if m.startswith(ws + ":")), source)
         if worktree:
             prefix = source + ":"
             found = [m[len(prefix) :].split(":")[0] for m in mounts if m.startswith(prefix)]
             if not found:
                 raise LaunchError(f"sbx did not report the read-only mount of {source} in {name}")
             worktree = worktree._replace(mount=found[0])
+            guest = clone_root(vm["name"], worktree.mount)
+        else:
+            guest = next((m[len(ws) + 1 :] for m in mounts if m.startswith(ws + ":")), source)
     return vm["name"], guest, worktree
+
+
+def clone_root(name, mount):
+    """Ask Git for the workspace root from sbx's default guest working directory."""
+    error = f"cannot locate the writable clone in sandbox {name}. Inspect it with: sbx exec -it {name} bash"
+    try:
+        output = subprocess.check_output(
+            ["sbx", "exec", name, "git", "rev-parse", "--show-toplevel"], text=True
+        )
+    except subprocess.CalledProcessError as exc:
+        raise LaunchError(error) from exc
+    root = PurePosixPath(output.rstrip("\n"))
+    if not root.is_absolute() or root.is_relative_to(mount):
+        raise LaunchError(error)
+    return root.as_posix()
 
 
 def host(args, env):

@@ -460,6 +460,7 @@ from pathlib import Path
 cmd = sys.argv[1:]
 state = Path(__file__).parent
 db, clone = state / "inventory", state / "clone"
+mount = state / "source"
 items = json.loads(db.read_text()) if db.exists() else []
 if cmd[0] == "ls":
     print(json.dumps(items))
@@ -471,15 +472,22 @@ elif cmd[0] == "create":
     bogus = "https://invalid.example/repo.git"
     subprocess.run(["git", "-C", clone, "remote", "set-url", "origin", bogus], check=True)
     subprocess.run(["git", "-C", source, "remote", "add", "sandbox-" + cmd[2], clone], check=True)
-    mounts = [f"{source}:{source}:ro"]  # the test host can read the "guest" mount path
+    mount.symlink_to(source, target_is_directory=True)
+    mounts = [f"{source}:{mount}:ro"]
     items.append({"name": cmd[2], "id": "id", "workspaces": [source], "mounts": mounts})
     db.write_text(json.dumps(items))
 elif cmd[0] == "exec" and "python3" in cmd:
     sys.stdin.read()
 elif cmd[0] == "exec":
-    w = cmd[cmd.index("-w") + 1]
-    cwd = clone / os.path.relpath(w, items[0]["workspaces"][0])
-    run = cmd[cmd.index(w) + 2:]
+    if "-w" in cmd:
+        cwd = Path(cmd[cmd.index("-w") + 1])
+        if not cwd.is_relative_to(clone):
+            sys.exit(f"chdir to {cwd}: No such file or directory")
+        run = cmd[cmd.index("-w") + 3:]
+    else:
+        cwd, run = clone, cmd[2:]
+        if os.environ.get("STUB_NO_CLONE"):
+            cwd = state
     if "/opt/agentenv/docker/entrypoint.sh" not in run:
         sys.exit(subprocess.run(run, cwd=cwd).returncode)
     n = len(list(cwd.glob("agent*")))
@@ -490,7 +498,7 @@ elif cmd[0] == "exec":
         Path("host.txt").write_text("host")
         subprocess.run(["git", "add", "host.txt"], check=True)
         subprocess.run(["git", "commit", "-qm", "host"], check=True)
-    print(json.dumps([os.path.relpath(w, items[0]["workspaces"][0])] + run[1:]))
+    print(json.dumps([str(cwd.relative_to(clone))] + run[1:]))
 """,
         )
         main, wt = self.root / "main", self.root / "wt"
@@ -512,6 +520,9 @@ elif cmd[0] == "exec":
         self.root = wt / "sub"
 
         self.assertEqual(json.loads(self.run_cli("shell")), ["sub", "bash"])
+        clone = self.root.parents[1] / "clone"
+        self.assertEqual(git("remote", "get-url", "origin", cwd=clone), "https://invalid.example/repo.git")
+        self.assertEqual(git("remote", "get-url", "host", cwd=clone), str(clone.with_name("source")))
         self.assertEqual(git("log", "-1", "--format=%s", cwd=wt), "agent 0")
         self.assertEqual(
             git("log", "-1", "--format=%an <%ae> %cn <%ce>", cwd=wt),
@@ -524,6 +535,12 @@ elif cmd[0] == "exec":
         self.assertEqual(git("log", "-1", "--format=%s", cwd=wt), "host")
         name = json.loads((self.root.parents[1] / "inventory").read_text())[0]["name"]
         self.assertEqual(git("log", "-1", "--format=%s", f"sandbox-{name}/feature"), "agent 1")
+
+        self.env["STUB_NO_CLONE"] = "1"
+        error = self.run_cli("shell", success=False)
+        self.assertIn("cannot locate the writable clone", error)
+        self.assertIn(f"sbx exec -it {name} bash", error)
+        del self.env["STUB_NO_CLONE"]
 
         git("config", "--unset", "user.email")
         self.assertIn("user.email", self.run_cli("shell", success=False))
