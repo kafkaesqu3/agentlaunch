@@ -336,6 +336,7 @@ elif cmd[0] == "create":
     items.append({"name":cmd[2], "id":"id" + cmd[2], "workspaces":[str(Path.cwd())]})
     db.write_text(json.dumps(items))
 elif cmd[0] == "policy":
+    print("Network policy updated")
     with Path("rules").open("a") as f:
         print(json.dumps(cmd), file=f)
 elif cmd[0] == "exec":
@@ -380,7 +381,15 @@ elif cmd[0] == "exec":
         self.run_cli("network", "internet")
         self.run_cli(*args)
         rules = [json.loads(line) for line in (self.root / "rules").read_text().splitlines()]
-        self.assertIn("host.docker.internal:4000", [r[-1] for r in rules])
+        self.assertTrue({
+            "100.111.157.51",
+            "100.85.107.118",
+            "100.85.107.118:8080",
+            "host.docker.internal:4000",
+            "mcp.exa.ai:443",
+            "mother.taild22c7.ts.net:4000",
+            "releases.astral.sh:443",
+        }.issubset(r[-1] for r in rules[:-1]))
         self.assertEqual(rules[-1][-1], "**")
         self.assertEqual(len({r[-2] for r in rules[:-1]}), 1)
         self.assertNotEqual(rules[0][-2], rules[-1][-2])

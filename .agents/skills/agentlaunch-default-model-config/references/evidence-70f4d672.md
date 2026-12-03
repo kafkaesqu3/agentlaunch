@@ -1,0 +1,1 @@
+Your tiers weren't picked up because I only read `tiers` from named profiles, and you put them on the provider. ... Startup model: The log shows `ANTHROPIC_MODEL=claude-sonnet-4-5`. That comes from the launch model, which is the profile's `model`, then `model_preferences`, then the name match. It isn't a tier.

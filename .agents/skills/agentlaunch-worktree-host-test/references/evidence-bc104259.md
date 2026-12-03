@@ -1,0 +1,1 @@
+Your installed `agentlaunch` is a symlink to the main checkout (`~/Projects/CAT_AI/agentlaunch`), so it doesn't include this branch.

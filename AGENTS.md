@@ -25,3 +25,9 @@ Docker is still here but generally, sbx will be used to create and manage microV
 Before adding a feature, name the concrete launch problem and explain why agentlaunch
 should own it. Route provisioning to agentenv, inference to the provider, and agent
 behavior to the harness. Defer proposals without a clear launcher responsibility.
+
+
+
+## Developing
+
+Git commit when you are done implementing a task

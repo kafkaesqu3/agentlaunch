@@ -1,0 +1,1 @@
+uv run pytest -q tests 2>&1 | tail -15 → error: Failed to spawn: `pytest`   Caused by: No such file or directory (os error 2)   ...   python3 -m pytest -q tests 2>&1 | tail -15 → 32 passed, 11 subtests passed in 15.66s

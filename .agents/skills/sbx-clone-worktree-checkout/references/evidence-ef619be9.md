@@ -1,0 +1,2 @@
+FAIL: test_linked_worktree_runs_on_clone_and_syncs_commits_back (tests.test_launch.ProfileTests.test_linked_worktree_runs_on_clone_and_syncs_commits_back)
+AssertionError: 'david <[REDACTED:pii:email]> david <[REDACTED:pii:email]>' != 'Host Person <[REDACTED:pii:email]> Host Person <[REDACTED:pii:email]>'

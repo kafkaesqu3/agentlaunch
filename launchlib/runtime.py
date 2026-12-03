@@ -18,6 +18,14 @@ from .state import directory, lock, save
 ENTRY = "/opt/agentenv/docker/entrypoint.sh"
 DEFAULT_KIT = Path(__file__).resolve().parents[2] / "agentenv"
 MAX_SANDBOX_NAME_LENGTH = 63
+DEFAULT_NETWORK_ALLOW = (
+    "100.111.157.51",
+    "100.85.107.118",
+    "100.85.107.118:8080",
+    "mcp.exa.ai:443",
+    "mother.taild22c7.ts.net:4000",
+    "releases.astral.sh:443",
+)
 # $0 is ENTRY. The INT handler keeps this wrapper alive when the harness dies of Ctrl+C.
 KEEP_SHELL = 'trap : INT; "$0" "$@"; trap - INT; exec "$0" bash -l'
 
@@ -54,7 +62,7 @@ def workspace_network(config, ws=None):
 def resources(config, net):
     if net["network"] == "internet":
         return ["**"]
-    rules = set(net["allow"])
+    rules = set(DEFAULT_NETWORK_ALLOW).union(net["allow"])
     for spec in config["providers"].values():
         parts = urlsplit(spec["url"])
         host = parts.hostname
@@ -95,10 +103,12 @@ def running_workspace_sandbox():
     raise LaunchError(f"no running sandbox found for {workspace}. Use --sandbox NAME")
 
 
-def allow_network(name, rules):
+def allow_network(name, rules, *, quiet=False):
     for rule in rules:
         subprocess.run(
-            ["sbx", "policy", "allow", "network", "--sandbox", name, rule], check=True
+            ["sbx", "policy", "allow", "network", "--sandbox", name, rule],
+            stdout=subprocess.DEVNULL if quiet else None,
+            check=True,
         )
 
 
@@ -108,7 +118,7 @@ def _apply_sandbox_policy(vm, record, ws, rules):
     if state.get("id") != vm["id"] or ws not in vm.get("workspaces", []):
         raise LaunchError(f"sandbox identity mismatch. Inspect with sbx inspect {name}")
     if not state["ready"]:
-        allow_network(name, rules)
+        allow_network(name, rules, quiet=True)
         save(record, {"id": vm["id"], "ready": True})
 
 
