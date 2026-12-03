@@ -143,6 +143,28 @@ New sbx sandboxes use names like `sbx-my-project-<hash>` in `sbx ls`.
 The project name comes from the current directory. Existing sandboxes reopen under their original
 names.
 
+### Git worktrees in sbx
+
+A linked Git worktree, such as one created by Orca or `git worktree add`, keeps its repository in
+the main checkout's `.git` folder. A bind mount of the worktree alone cannot reach that folder, so
+sbx launches from a linked worktree use `sbx create --clone` instead. The agent works on a private
+clone of the main checkout, and sbx mounts your repository read-only.
+
+- At launch, the clone fetches from your repository through a `host` remote and checks out the
+  worktree's branch, tracking `host/<branch>`. Unpushed branches work. The clone's `origin` keeps
+  your repository's upstream URL. Uncommitted changes and ignored files in the worktree are not
+  copied into the sandbox.
+- When the agent exits, agentlaunch fetches the agent's commits from the `sandbox-<name>` remote
+  and fast-forwards the worktree. If the branches have diverged, it leaves the worktree unchanged
+  and the agent's commits stay in `sandbox-<name>/<branch>`.
+- The agent's edits reach the worktree only after it commits them and exits.
+- The clone commits with your host `user.name` and `user.email`, so commits don't carry the
+  sandbox's user and hostname. The launch stops if either is unset.
+- The worktree must have a branch checked out. A detached HEAD is rejected.
+
+Other workspaces, including normal checkouts, are bind-mounted as before. Sandboxes created for a
+worktree before this change are not reused. Remove them with `sbx rm`.
+
 Sbx launches bypass tool permission prompts in Claude and Codex. OpenCode's default UI and `run` command auto-approve requests and honor explicit denials. Pass `--check-permissions` to use the harness's normal permission behavior for one sandbox launch. The microVM still enforces its own isolation and network policy.
 
 ```sh

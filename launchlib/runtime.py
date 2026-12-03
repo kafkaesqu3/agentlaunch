@@ -7,7 +7,8 @@ import re
 import shutil
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from .guest import BOOTSTRAP, packet
@@ -111,6 +112,51 @@ def _apply_sandbox_policy(vm, record, ws, rules):
         save(record, {"id": vm["id"], "ready": True})
 
 
+class Worktree(NamedTuple):
+    """A linked Git worktree, which sbx runs on a clone of its main checkout."""
+
+    main: Path
+    branch: str
+    subdir: Path
+    mount: str = ""  # Guest path of sbx's read-only mount of the main checkout.
+
+
+def warn(message):
+    print(f"agentlaunch: {message}", file=sys.stderr)
+
+
+def git(path, *args):
+    return subprocess.check_output(
+        ["git", "-C", str(path), *args], text=True, stderr=subprocess.DEVNULL
+    ).strip()
+
+
+def linked_worktree(path):
+    """Describe path's linked Git worktree, or return None for other folders.
+
+    A linked worktree keeps its repository in the main checkout's .git folder, which a
+    workspace bind mount cannot reach, so sbx runs it on a clone of the main checkout.
+    """
+    paths = ("--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel")
+    try:
+        git_dir, common_dir, top = git(path, "rev-parse", *paths).splitlines()
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return None
+    if Path(git_dir) == Path(common_dir):
+        return None
+    first = git(path, "worktree", "list", "--porcelain").split("\n\n")[0].splitlines()
+    if "bare" in first:
+        raise LaunchError(f"{top} is a worktree of a bare repository, which sbx cannot clone")
+    try:
+        branch = git(path, "symbolic-ref", "--short", "-q", "HEAD")
+    except subprocess.CalledProcessError as exc:
+        raise LaunchError(
+            f"worktree {top} has a detached HEAD. Check out a branch before launching in sbx"
+        ) from exc
+    main = Path(first[0].removeprefix("worktree "))
+    return Worktree(main, branch, Path(path).resolve().relative_to(Path(top).resolve()))
+
+
 def project_slug(ws):
     """Return the lowercase slug of a workspace's final folder, for POSIX or Windows paths."""
     basename = re.split(r"[\\/]+", ws.rstrip("\\/"))[-1]
@@ -120,8 +166,10 @@ def project_slug(ws):
 def sandbox(config, net):
     """Open the sandbox for the current workspace and network policy.
 
+    A linked Git worktree gets a sandbox running on a private clone of its main checkout.
+
     Returns:
-        The sandbox name and its guest workspace path.
+        The sandbox name, its guest workspace path and the linked worktree, if any.
     """
     kit = os.getenv("AGENTLAUNCH_KIT") or str(DEFAULT_KIT)
     if kit.startswith((".", "/", "~")):
@@ -133,8 +181,12 @@ def sandbox(config, net):
                 "directory or an OCI reference"
             ) from exc
     ws = sbx_path(Path.cwd())
+    worktree = linked_worktree(Path.cwd())
+    # sbx reports a clone sandbox's workspace as the main checkout it cloned.
+    source = sbx_path(worktree.main) if worktree else ws
     rules = resources(config, net)
-    identity = json.dumps([ws, kit, net["network"], rules])
+    parts = [ws, kit, net["network"], rules]
+    identity = json.dumps(parts + ["clone"] if worktree else parts)
     digest = hashlib.sha256(identity.encode()).hexdigest()[:16]
     legacy_name = "agentlaunch-" + digest
     short = digest[:6]
@@ -146,15 +198,22 @@ def sandbox(config, net):
     with lock(record.with_suffix(".lock")):
         vm = listing(name, legacy_name)
         if vm is None:
-            subprocess.run(["sbx", "create", "--name", name, kit, ws], check=True)
+            clone = ["--clone"] if worktree else []
+            subprocess.run(["sbx", "create", "--name", name, *clone, kit, source], check=True)
             vm = listing(name)
-            if not vm or ws not in vm.get("workspaces", []):
+            if not vm or source not in vm.get("workspaces", []):
                 raise LaunchError(f"sbx did not report the requested workspace for {name}")
             save(record, {"id": vm["id"], "ready": False})
-        _apply_sandbox_policy(vm, record, ws, rules)
+        _apply_sandbox_policy(vm, record, source, rules)
         mounts = vm.get("mounts", [])
-        guest = next((m[len(ws) + 1 :] for m in mounts if m.startswith(ws + ":")), ws)
-    return vm["name"], guest
+        guest = next((m[len(ws) + 1 :] for m in mounts if m.startswith(ws + ":")), source)
+        if worktree:
+            prefix = source + ":"
+            found = [m[len(prefix) :].split(":")[0] for m in mounts if m.startswith(prefix)]
+            if not found:
+                raise LaunchError(f"sbx did not report the read-only mount of {source} in {name}")
+            worktree = worktree._replace(mount=found[0])
+    return vm["name"], guest, worktree
 
 
 def host(args, env):
@@ -197,13 +256,77 @@ def docker(args, env, config, keep_shell=False):
         subprocess.run(["docker", "rm", "-f", container], stdout=subprocess.DEVNULL, check=True)
 
 
+# sbx copies the host's origin URL into the clone, so fetch the host's branches from its
+# read-only mount through a separate "host" remote instead.
+CLONE_CHECKOUT = """set -e
+git remote add host "$2" 2>/dev/null || git remote set-url host "$2"
+git fetch -q host
+if git show-ref -q --verify "refs/heads/$1"; then git switch -q "$1"
+else git switch -q -c "$1" "host/$1"; fi
+git branch -q --set-upstream-to "host/$1"
+git config user.name "$3"
+git config user.email "$4"
+"""
+
+
+def host_identity():
+    """Return the host's Git user.name and user.email for commits made in the sandbox.
+
+    Without them, sbx guests commit as the sandbox user and hostname, which exposes the agent.
+    """
+    try:
+        return [git(Path.cwd(), "config", key) for key in ("user.name", "user.email")]
+    except subprocess.CalledProcessError as exc:
+        raise LaunchError(
+            "set git user.name and user.email on the host so sandbox commits use your "
+            "identity, for example: git config --global user.email you@example.com"
+        ) from exc
+
+
+def prepare_clone(name, guest, worktree):
+    """Check out the worktree's branch in the sandbox clone, updated from the host."""
+    identity = host_identity()
+    if git(Path.cwd(), "status", "--porcelain", "--untracked-files=no"):
+        warn("uncommitted changes in this worktree are not copied into the sandbox")
+    base = ["sbx", "exec", "-w", guest, name]
+    try:
+        script = [*base, "sh", "-c", CLONE_CHECKOUT, "sh", worktree.branch, worktree.mount, *identity]
+        subprocess.run(script, check=True)
+    except subprocess.CalledProcessError as exc:
+        raise LaunchError(
+            f"cannot check out {worktree.branch} in the clone in sandbox {name}. "
+            f"Inspect it with: sbx exec -it -w {guest} {name} bash"
+        ) from exc
+    merge = [*base, "git", "merge", "-q", "--ff-only", "host/" + worktree.branch]
+    if subprocess.run(merge, check=False).returncode:
+        warn(f"{worktree.branch} in sandbox {name} has diverged from the host; not updated")
+
+
+def sync_worktree(name, worktree):
+    """Fast-forward the host worktree to the agent's commits on its branch."""
+    remote = "sandbox-" + name
+    ref = f"{remote}/{worktree.branch}"
+    if subprocess.run(["git", "fetch", "-q", remote], check=False).returncode:
+        warn(f"could not fetch the agent's commits. Retry with: git fetch {remote}")
+        return
+    if subprocess.run(["git", "merge", "-q", "--ff-only", ref], check=False).returncode:
+        warn(f"could not fast-forward {worktree.branch}; the agent's commits are in {ref}")
+
+
 def sbx(args, config, net, keep_shell=False):
     """Run args in the sbx VM for the current workspace and the host-side network policy net."""
-    name, guest = sandbox(config, net)
+    name, guest, worktree = sandbox(config, net)
     subprocess.run(
         ["sbx", "exec", "-i", name, "python3", "-I", "-c", BOOTSTRAP],
         input=packet(config),
         check=True,
     )
-    cmd = ["sbx", "exec", *interactive(), "-w", guest, name, *entry(args, keep_shell)]
-    return subprocess.run(cmd, check=False).returncode
+    workdir = guest
+    if worktree:
+        prepare_clone(name, guest, worktree)
+        workdir = (PurePosixPath(guest) / worktree.subdir.as_posix()).as_posix()
+    cmd = ["sbx", "exec", *interactive(), "-w", workdir, name, *entry(args, keep_shell)]
+    code = subprocess.run(cmd, check=False).returncode
+    if worktree:
+        sync_worktree(name, worktree)
+    return code

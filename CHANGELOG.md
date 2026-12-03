@@ -4,6 +4,7 @@
 - Add `profile --haiku/--sonnet/--opus ID` so a profile pins the models Claude's tier aliases resolve to, instead of relying on name matching or `cc-switch`. A `tiers` map on a provider applies to launches that use the provider name; a profile's tiers override it per tier.
 - Open Bash in the sbx or Docker guest after a harness exits, instead of returning straight to the host.
 - Fall back to the harness's own login when a provider credential is missing, instead of failing the launch.
+- Run sbx launches from a linked Git worktree (Orca, `git worktree add`) on an `sbx create --clone` of the main checkout, so git works inside the sandbox. The worktree's branch is checked out at launch, and the agent's commits are fast-forwarded into the worktree on exit.
 - Name sbx sandboxes `sbx-<folder>-<6-char hash>`, using only the workspace folder (not the whole Windows path under WSL).
 - Add `launch --internet` to request broad sbx network access for one launch without saving the policy.
 - Convert kit and workspace paths with `wslpath -w` when `sbx` is a Windows executable (WSL).

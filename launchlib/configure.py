@@ -5,6 +5,7 @@ import re
 import sys
 from pathlib import Path
 
+from .harness import TIERS
 from .runtime import allow_network, running_workspace_sandbox, sbx_path
 from .providers import LaunchError, base, discover, filter_openrouter_models, model_ids, resolve
 from .state import directory, load, lock, save
