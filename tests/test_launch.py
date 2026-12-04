@@ -14,6 +14,12 @@ from launchlib import guest, harness, providers, runtime, state
 CLI = Path(__file__).resolve().parents[1] / "agentlaunch"
 
 
+def settings_in(argv):
+    """Return the settings Claude was given, inline JSON or a private file."""
+    value = argv[argv.index("--settings") + 1]
+    return json.loads(value if value.startswith("{") else Path(value).read_text())
+
+
 class ProfileTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -105,7 +111,7 @@ print(json.dumps(sys.argv[1:]))
 """,
         )
         args = json.loads(self.run_cli("--host", "--", "-p", "literal $HOME argument"))
-        picker = json.loads(args[args.index("--settings") + 1])["modelPicker"]
+        picker = settings_in(args)["modelPicker"]
         self.assertEqual(picker["options"], [{"model": "team/two", "label": "team/two"}])
         self.assertEqual(args[-2:], ["-p", "literal $HOME argument"])
         self.assertEqual(self.run_cli("models", "demo").splitlines(), ["one", "team/two"])
@@ -128,13 +134,12 @@ print(json.dumps(sys.argv[1:]))
     def host_claude_settings(self, *args):
         """Launch the claude stub on the host and return the --settings JSON it received."""
         self.stub("claude", "import json, sys\nprint(json.dumps(sys.argv[1:]))\n")
-        argv = json.loads(self.run_cli("claude", "--host", *args))
-        return json.loads(argv[argv.index("--settings") + 1])
+        return settings_in(json.loads(self.run_cli("claude", "--host", *args)))
 
     def test_host_claude_launch_applies_agentenv_baseline(self):
         kit = self.make_kit()
         settings = self.host_claude_settings("--profile", "work")
-        self.assertEqual(settings["env"], {"BASELINE": "1"})
+        self.assertEqual(settings["env"]["BASELINE"], "1")
         self.assertNotIn("enabledPlugins", settings)
         self.assertIn("modelPicker", settings)
         self.assertEqual(settings["statusLine"]["type"], "command")
@@ -154,7 +159,28 @@ print(json.dumps(sys.argv[1:]))
         config["guest"] = {"launch": {}}
         self.config.write_text(json.dumps(config))
         settings = self.host_claude_settings("--profile", "work")
-        self.assertEqual(list(settings), ["modelPicker"])
+        self.assertEqual(sorted(settings), ["env", "modelPicker"])
+        self.assertNotIn("BASELINE", settings["env"])
+
+    def test_gateway_launch_pins_routing_over_user_settings(self):
+        self.stub("claude", "import json, sys\nprint(json.dumps(sys.argv[1:]))\n")
+        argv = json.loads(self.run_cli("claude", "--host", "--profile", "work"))
+        env = settings_in(argv)["env"]
+        self.assertEqual(env["ANTHROPIC_BASE_URL"], "http://localhost:4000/path")
+        self.assertEqual(env["ANTHROPIC_AUTH_TOKEN"], "test-credential")
+        self.assertEqual(env["ANTHROPIC_API_KEY"], "")
+        self.assertEqual(env["CLAUDE_CODE_USE_BEDROCK"], "")
+        path = Path(argv[argv.index("--settings") + 1])
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn("test-credential", " ".join(argv))
+
+    def test_stale_private_settings_are_removed_on_launch(self):
+        finished = subprocess.Popen(["true"])
+        finished.wait()
+        stale = self.config.parent / f"claude-{finished.pid}.json"
+        stale.write_text("{}")
+        self.host_claude_settings("--profile", "work")
+        self.assertFalse(stale.exists())
 
     def test_missing_kit_warns_and_launches_without_baseline(self):
         self.stub("claude", "import json, sys\nprint(json.dumps(sys.argv[1:]))\n")
@@ -169,8 +195,7 @@ print(json.dumps(sys.argv[1:]))
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("launching without agentenv's Claude baseline", result.stderr)
-        argv = json.loads(result.stdout)
-        self.assertEqual(list(json.loads(argv[argv.index("--settings") + 1])), ["modelPicker"])
+        self.assertNotIn("statusLine", settings_in(json.loads(result.stdout)))
 
     def test_docker_uses_workspace_and_translates_loopback(self):
         self.stub(

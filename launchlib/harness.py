@@ -6,8 +6,18 @@ import shutil
 from importlib.resources import files
 
 from .providers import LaunchError
+from .state import write_private
 
 TIERS = ("haiku", "sonnet", "opus")
+# Credentials and cloud-provider switches that a launch with its own endpoint must not inherit.
+CREDENTIALS = (
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+)
 # Plugin keys make Claude install software. `agentenv install` owns that, not a launch.
 PROVISIONED = ("enabledPlugins", "extraKnownMarketplaces")
 
@@ -32,14 +42,48 @@ def claude_baseline(kit):
     return settings
 
 
-def merge_settings(cmd, baseline):
-    """Add the baseline to the command's --settings JSON, keeping keys the command already sets."""
+def routing_settings(env):
+    """Return settings that pin this launch's routing above the user's settings.json.
+
+    Claude applies a settings env block over the process environment, so an ANTHROPIC_BASE_URL
+    pinned in ~/.claude/settings.json beats the launcher's. The same keys in --settings outrank
+    it. Credential variables this launch does not set are blanked, so a pinned token cannot
+    reach the new endpoint.
+    """
+    if not env:
+        return {}
+    return {"env": {**{key: "" for key in CREDENTIALS if key not in env}, **env}}
+
+
+def combine(*layers):
+    """Merge settings layers, later ones winning, with env blocks merged key by key."""
+    merged = {}
+    for layer in layers:
+        env = {**merged.get("env", {}), **layer.get("env", {})}
+        merged.update(layer)
+        if env:
+            merged["env"] = env
+    return merged
+
+
+def apply_settings(cmd, overlay):
+    """Pass the overlay to Claude beneath any --settings JSON the command already carries.
+
+    Settings that hold a credential go in a private file, because argv is visible to other users.
+    """
     cmd = list(cmd)
-    if "--settings" not in cmd:
-        return [*cmd, "--settings", json.dumps(baseline)]
-    value = cmd.index("--settings") + 1
-    cmd[value] = json.dumps({**baseline, **json.loads(cmd[value])})
-    return cmd
+    if not overlay:
+        return cmd
+    own = {}
+    if "--settings" in cmd:
+        at = cmd.index("--settings")
+        own = json.loads(cmd[at + 1])
+        del cmd[at : at + 2]
+    settings = combine(overlay, own)
+    value = json.dumps(settings)
+    if any(settings.get("env", {}).get(key) for key in CREDENTIALS):
+        value = str(write_private("claude", value))
+    return [*cmd, "--settings", value]
 
 
 def claude(gw, models, model, tiers=None):

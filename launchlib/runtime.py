@@ -12,6 +12,7 @@ from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from .guest import BOOTSTRAP, packet
+from .harness import CREDENTIALS
 from .providers import LaunchError
 from .state import directory, lock, save
 
@@ -252,14 +253,7 @@ def sandbox(config, net, mounts=()):
 def host(args, env):
     current = os.environ.copy()
     if args[0] == "claude" and "ANTHROPIC_BASE_URL" in env:
-        for key in (
-            "ANTHROPIC_API_KEY",
-            "ANTHROPIC_AUTH_TOKEN",
-            "CLAUDE_CODE_OAUTH_TOKEN",
-            "CLAUDE_CODE_USE_BEDROCK",
-            "CLAUDE_CODE_USE_VERTEX",
-            "CLAUDE_CODE_USE_FOUNDRY",
-        ):
+        for key in CREDENTIALS:
             current.pop(key, None)
     os.execvpe(args[0], args, current | env)
 

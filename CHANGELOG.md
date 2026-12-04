@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Fix Claude launches whose profile was overridden by an `env` block pinned in `~/.claude/settings.json` (a pinned `ANTHROPIC_BASE_URL` sent every profile, including `anthropic_url`, to that endpoint). Profiles other than `native` now pass their endpoint, credential and models through `--settings`, which outranks the user settings, and blank the unused credential variables so a pinned token is not sent to the new endpoint. The credential goes in a `0600` file, not in argv.
 - Host Claude launches apply agentenv's baseline settings and statusline through `--settings` so the host matches an agentenv sandbox. The kit comes from `AGENTLAUNCH_KIT` or the sibling `agentenv`, plugin keys are left out, and a missing kit or `node` warns instead of failing the launch.
 - Inside an sbx or Docker guest, `agentlaunch launch AGENT` runs with `--host` implied and reuses the profile, model, and permission mode of the launch that created the guest, so you can relaunch a harness from the guest shell with the same models. `--sbx` and `--docker` in a guest are rejected.
 - Add repeatable `launch --mount PATH[:GUEST][:ro]` to mount extra host folders in an sbx VM. Mounts are passed to `sbx create`, so each mount set selects its own VM.

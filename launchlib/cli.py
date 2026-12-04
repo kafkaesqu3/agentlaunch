@@ -9,7 +9,15 @@ from pathlib import Path
 
 from . import guest, runtime
 from .configure import EDIT, provider_name, show, update
-from .harness import BUILD, TIERS, claude_baseline, merge_settings, unattended_args
+from .harness import (
+    BUILD,
+    TIERS,
+    apply_settings,
+    claude_baseline,
+    combine,
+    routing_settings,
+    unattended_args,
+)
 from .providers import LaunchError, MissingCredential, choose, discover, resolve
 from .state import load
 
@@ -196,13 +204,20 @@ def local_command(config, selected, agent, model):
     return cmd, env
 
 
-def with_agentenv_baseline(cmd):
-    """Apply agentenv's Claude baseline to a host launch, or warn and launch without it."""
-    try:
-        return merge_settings(cmd, claude_baseline(runtime.kit_dir()))
-    except (LaunchError, OSError, ValueError) as exc:
-        print(f"agentlaunch: launching without agentenv's Claude baseline: {exc}", file=sys.stderr)
-        return cmd
+def with_claude_settings(cmd, env, outside_guest):
+    """Layer agentenv's baseline and this launch's routing over the user's Claude settings.
+
+    The baseline is skipped in a guest, which agentenv already configured. A missing kit warns
+    instead of failing the launch.
+    """
+    layers = []
+    if outside_guest:
+        try:
+            layers.append(claude_baseline(runtime.kit_dir()))
+        except (LaunchError, OSError, ValueError) as exc:
+            print(f"agentlaunch: launching without agentenv's Claude baseline: {exc}", file=sys.stderr)
+    layers.append(routing_settings(env))
+    return apply_settings(cmd, combine(*layers))
 
 
 def list_models(config, name):
@@ -296,9 +311,8 @@ def execute(args, extra, config):
             command.extend(extra)
         return runtime.docker(command, env, data, keep_shell=True)
     cmd, env = local_command(config, selected, agent, args.model)
-    # A guest's ~/.claude already holds agentenv's config, and its kit is not a host path.
-    if agent == "claude" and "guest" not in config:
-        cmd = with_agentenv_baseline(cmd)
+    if agent == "claude":
+        cmd = with_claude_settings(cmd, env, outside_guest="guest" not in config)
     auto = "CLAUDE_CODE_AUTO_MODE_MODEL" in env
     cmd.extend(unattended_args(agent, extra, auto) if args.skip_permissions else extra)
     if agent == "opencode" and (
