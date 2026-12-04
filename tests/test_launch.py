@@ -550,6 +550,35 @@ elif cmd[0] == "exec":
                 self.assertNotIn(flag, json.loads(host))
 
 
+    def test_classifier_selects_auto_mode_for_claude_only(self):
+        self.run_cli("provider", "demo", "--classifier", "claude-sonnet-4-6")
+        self.stub(
+            "claude",
+            "import json, os, sys\n"
+            'print(json.dumps([os.environ.get("CLAUDE_CODE_AUTO_MODE_MODEL"),'
+            ' os.environ.get("CLAUDE_CODE_AUTO_MODE_SERVER"), sys.argv[1:]]))',
+        )
+        model, server, argv = json.loads(
+            self.run_cli("claude", "--host", "--profile", "work", "--skip-permissions", "--")
+        )
+        self.assertEqual((model, server), ("claude-sonnet-4-6", "0"))
+        self.assertEqual(argv[argv.index("--permission-mode") + 1], "auto")
+        self.assertNotIn("--dangerously-skip-permissions", argv)
+        model, _, argv = json.loads(self.run_cli("claude", "--host", "--profile", "work", "--"))
+        self.assertEqual(model, "claude-sonnet-4-6")
+        self.assertNotIn("--permission-mode", argv)
+        self.run_cli("profile", "work", "--classifier", "claude-haiku-5-5")
+        model, _, _ = json.loads(self.run_cli("claude", "--host", "--profile", "work", "--"))
+        self.assertEqual(model, "claude-haiku-5-5")
+        self.run_cli("profile", "work", "--classifier", "")
+        self.run_cli("provider", "demo", "--classifier", "")
+        model, server, argv = json.loads(
+            self.run_cli("claude", "--host", "--profile", "work", "--skip-permissions", "--")
+        )
+        self.assertEqual((model, server), (None, None))
+        self.assertIn("--dangerously-skip-permissions", argv)
+
+
 class ProviderTests(unittest.TestCase):
     def test_paginated_anthropic_catalog(self):
         gateway = providers.Gateway("example", "https://example.test/path", "anthropic", "k", True)

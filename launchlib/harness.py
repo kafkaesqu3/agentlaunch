@@ -76,8 +76,14 @@ UNATTENDED_FLAGS = {
 }
 
 
-def unattended_args(agent, args):
-    """Add the harness's unattended flag where the selected command accepts it."""
+def unattended_args(agent, args, classifier=False):
+    """Add the harness's unattended flag where the selected command accepts it.
+
+    With a classifier, Claude runs in auto mode so its safety classifier reviews actions;
+    --dangerously-skip-permissions would bypass that review.
+    """
+    if agent == "claude" and classifier:
+        return args if "--permission-mode" in args else ["--permission-mode", "auto", *args]
     flag = UNATTENDED_FLAGS[agent]
     if flag in args:
         return args

@@ -71,6 +71,12 @@ def parser():
     provider.add_argument("--url", help="base URL, including any deployment path prefix")
     auth = provider.add_mutually_exclusive_group()
     auth.add_argument("--key-env", help="environment variable holding the provider credential")
+    provider.add_argument(
+        "--classifier",
+        metavar="MODEL",
+        help="Claude model this gateway serves for the auto-mode safety classifier "
+        "(claude unattended launches use auto mode); '' clears",
+    )
     provider.add_argument("--env-file", help="fallback KEY=VALUE file for this provider")
     provider.add_argument(
         "--protocol",
@@ -92,6 +98,11 @@ def parser():
     p.add_argument("--provider")
     for tier in TIERS:
         p.add_argument(f"--{tier}", help=f"model for Claude's {tier} tier in this profile")
+    p.add_argument(
+        "--classifier",
+        metavar="MODEL",
+        help="override the provider's auto-mode classifier model for this profile; '' clears",
+    )
     p.add_argument("--models", nargs="*", help="profile picker shortlist, empty uses full catalog")
     commands.add_parser("profiles", help="list profiles and mark the default")
     sync = commands.add_parser("update", aliases=["sync"], help="refresh the saved model catalog")
@@ -164,10 +175,17 @@ def local_command(config, selected, agent, model):
         return native(agent, "host", model)
     models = profile.get("models") or config["providers"][name].get("models") or discover(gw)
     chosen = choose(models, agent, model)
-    if agent == "claude":
-        tiers = config["providers"][name].get("tiers", {}) | profile.get("tiers", {})
-        return BUILD[agent](gw, models, chosen, tiers)
-    return BUILD[agent](gw, models, chosen)
+    if agent != "claude":
+        return BUILD[agent](gw, models, chosen)
+    tiers = config["providers"][name].get("tiers", {}) | profile.get("tiers", {})
+    cmd, env = BUILD[agent](gw, models, chosen, tiers)
+    classifier = profile.get("classifier") or config["providers"][name].get("classifier")
+    if classifier:
+        # A gateway does not run the server-side review, so Claude Code must send its own
+        # classifier requests, which CLAUDE_CODE_AUTO_MODE_MODEL then routes to the gateway.
+        env["CLAUDE_CODE_AUTO_MODE_MODEL"] = classifier
+        env["CLAUDE_CODE_AUTO_MODE_SERVER"] = "0"
+    return cmd, env
 
 
 def list_models(config, name):
@@ -230,7 +248,8 @@ def execute(args, extra, config):
             command.extend(extra)
         return runtime.docker(command, env, data, keep_shell=True)
     cmd, env = local_command(config, selected, agent, args.model)
-    cmd.extend(unattended_args(agent, extra) if args.skip_permissions else extra)
+    auto = "CLAUDE_CODE_AUTO_MODE_MODEL" in env
+    cmd.extend(unattended_args(agent, extra, auto) if args.skip_permissions else extra)
     if agent == "opencode" and (
         not extra or extra[0].startswith("-") or extra[0] in {"models", "run", "mini"}
     ):

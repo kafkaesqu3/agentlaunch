@@ -31,6 +31,16 @@ def set_models(target, models):
     target["models"] = clean
 
 
+def set_classifier(target, classifier):
+    """Save a classifier model ID on a provider or profile; an empty string clears it."""
+    if classifier is None:
+        return
+    if classifier:
+        target["classifier"] = model_ids([{"id": classifier}])[0]
+    else:
+        target.pop("classifier", None)
+
+
 def set_auth(args, spec):
     if args.key_env:
         if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", args.key_env):
@@ -65,6 +75,7 @@ def provider(args, config):
     if args.protocol:
         spec["protocol"] = args.protocol
     set_auth(args, spec)
+    set_classifier(spec, args.classifier)
     set_models(spec, args.models)
     if "url" not in spec or not (spec.get("key_env") or spec.get("api_key")):
         raise LaunchError("new providers require --url and either --key-env or --key-stdin")
@@ -79,12 +90,14 @@ def profile(args, config):
         item.pop("models", None)
         item.pop("model", None)
         item.pop("tiers", None)
+        item.pop("classifier", None)
     for key in ("provider", "model"):
         if value := getattr(args, key):
             item[key] = value
     for tier in TIERS:
         if value := getattr(args, tier):
             item.setdefault("tiers", {})[tier] = value
+    set_classifier(item, args.classifier)
     if "provider" not in item:
         raise LaunchError("new profiles require --provider")
     check_provider(item["provider"], config)
