@@ -1,12 +1,45 @@
 """Per-process harness configuration for agentenv's installed CLI versions."""
 
 import json
+import shlex
+import shutil
 from importlib.resources import files
 
 from .providers import LaunchError
 
-
 TIERS = ("haiku", "sonnet", "opus")
+# Plugin keys make Claude install software. `agentenv install` owns that, not a launch.
+PROVISIONED = ("enabledPlugins", "extraKnownMarketplaces")
+
+
+def claude_baseline(kit):
+    """Return agentenv's Claude settings for a launch on a host that agentenv did not provision.
+
+    Mirrors lib/configure.mjs, so the host runs the same baseline and the same
+    lib/statusline/claude.mjs as an agentenv sandbox without modifying ~/.claude. Claude's
+    --settings layer outranks the user's settings.json.
+    """
+    if not shutil.which("node"):
+        raise LaunchError("node is not on PATH, and agentenv's statusline runs on it")
+    script = kit / "lib" / "statusline" / "claude.mjs"
+    if not script.is_file():
+        raise LaunchError(f"{script} not found. Set AGENTLAUNCH_KIT to the agentenv kit directory")
+    settings = json.loads((kit / "claude" / "settings.json").read_text())
+    for key in PROVISIONED:
+        settings.pop(key, None)
+    # Bare `node`: a version manager's per-shell path, such as fnm's, may not outlive the shell.
+    settings["statusLine"] = {"type": "command", "command": f"node {shlex.quote(str(script))}"}
+    return settings
+
+
+def merge_settings(cmd, baseline):
+    """Add the baseline to the command's --settings JSON, keeping keys the command already sets."""
+    cmd = list(cmd)
+    if "--settings" not in cmd:
+        return [*cmd, "--settings", json.dumps(baseline)]
+    value = cmd.index("--settings") + 1
+    cmd[value] = json.dumps({**baseline, **json.loads(cmd[value])})
+    return cmd
 
 
 def claude(gw, models, model, tiers=None):

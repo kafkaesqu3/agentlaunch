@@ -2,6 +2,7 @@ import hashlib
 import io
 import json
 import os
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -111,6 +112,65 @@ print(json.dumps(sys.argv[1:]))
         self.assertEqual(self.run_cli("models", "work").splitlines(), ["team/two"])
         self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
         self.assertNotIn("test-credential", self.run_cli("providers"))
+
+    def make_kit(self):
+        """Create a minimal agentenv kit and stub the node its statusline runs on."""
+        kit = self.root / "kit"
+        (kit / "claude").mkdir(parents=True)
+        (kit / "lib" / "statusline").mkdir(parents=True)
+        baseline = {"env": {"BASELINE": "1"}, "enabledPlugins": {"p@m": True}}
+        (kit / "claude" / "settings.json").write_text(json.dumps(baseline))
+        (kit / "lib" / "statusline" / "claude.mjs").write_text("")
+        self.stub("node", "")
+        self.env["AGENTLAUNCH_KIT"] = str(kit)
+        return kit
+
+    def host_claude_settings(self, *args):
+        """Launch the claude stub on the host and return the --settings JSON it received."""
+        self.stub("claude", "import json, sys\nprint(json.dumps(sys.argv[1:]))\n")
+        argv = json.loads(self.run_cli("claude", "--host", *args))
+        return json.loads(argv[argv.index("--settings") + 1])
+
+    def test_host_claude_launch_applies_agentenv_baseline(self):
+        kit = self.make_kit()
+        settings = self.host_claude_settings("--profile", "work")
+        self.assertEqual(settings["env"], {"BASELINE": "1"})
+        self.assertNotIn("enabledPlugins", settings)
+        self.assertIn("modelPicker", settings)
+        self.assertEqual(settings["statusLine"]["type"], "command")
+        node, script = shlex.split(settings["statusLine"]["command"])
+        self.assertEqual(node, "node")
+        self.assertEqual(script, str(kit / "lib" / "statusline" / "claude.mjs"))
+
+    def test_native_host_claude_launch_applies_agentenv_baseline(self):
+        self.make_kit()
+        settings = self.host_claude_settings()
+        self.assertEqual(settings["env"], {"BASELINE": "1"})
+        self.assertNotIn("modelPicker", settings)
+
+    def test_guest_claude_launch_keeps_its_own_config(self):
+        self.make_kit()
+        config = json.loads(self.config.read_text())
+        config["guest"] = {"launch": {}}
+        self.config.write_text(json.dumps(config))
+        settings = self.host_claude_settings("--profile", "work")
+        self.assertEqual(list(settings), ["modelPicker"])
+
+    def test_missing_kit_warns_and_launches_without_baseline(self):
+        self.stub("claude", "import json, sys\nprint(json.dumps(sys.argv[1:]))\n")
+        self.env["AGENTLAUNCH_KIT"] = str(self.root / "absent")
+        result = subprocess.run(
+            [CLI, "claude", "--host", "--profile", "work"],
+            env=self.env,
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("launching without agentenv's Claude baseline", result.stderr)
+        argv = json.loads(result.stdout)
+        self.assertEqual(list(json.loads(argv[argv.index("--settings") + 1])), ["modelPicker"])
 
     def test_docker_uses_workspace_and_translates_loopback(self):
         self.stub(

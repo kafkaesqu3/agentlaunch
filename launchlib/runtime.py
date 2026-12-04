@@ -30,6 +30,14 @@ DEFAULT_NETWORK_ALLOW = (
 KEEP_SHELL = 'trap : INT; "$0" "$@"; trap - INT; exec "$0" bash -l'
 
 
+def kit_dir():
+    """Return the local agentenv kit directory that host launches read Claude's baseline from."""
+    kit = os.getenv("AGENTLAUNCH_KIT") or str(DEFAULT_KIT)
+    if not kit.startswith((".", "/", "~")):
+        raise LaunchError(f"AGENTLAUNCH_KIT {kit} is an OCI reference, not a local kit directory")
+    return Path(kit).expanduser().resolve(strict=True)
+
+
 def sbx_path(path):
     """Translate a host path for sbx, which is a Windows .exe when run from WSL."""
     path = str(path)

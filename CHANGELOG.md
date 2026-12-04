@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Host Claude launches apply agentenv's baseline settings and statusline through `--settings` so the host matches an agentenv sandbox. The kit comes from `AGENTLAUNCH_KIT` or the sibling `agentenv`, plugin keys are left out, and a missing kit or `node` warns instead of failing the launch.
 - Inside an sbx or Docker guest, `agentlaunch launch AGENT` runs with `--host` implied and reuses the profile, model, and permission mode of the launch that created the guest, so you can relaunch a harness from the guest shell with the same models. `--sbx` and `--docker` in a guest are rejected.
 - Add repeatable `launch --mount PATH[:GUEST][:ro]` to mount extra host folders in an sbx VM. Mounts are passed to `sbx create`, so each mount set selects its own VM.
 - Add default sbx TCP allow rules for Exa MCP, Astral releases, and the configured Tailscale destinations. Suppress normal network policy output during sandbox startup.

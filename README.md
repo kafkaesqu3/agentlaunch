@@ -135,7 +135,7 @@ A Messages-only enterprise endpoint can serve Claude and OpenCode directly. For 
 
 | Runtime | Workspace and lifecycle |
 | --- | --- |
-| `host` | Executes the installed CLI in the current directory with its existing user configuration. |
+| `host` | Executes the installed CLI in the current directory with its existing user configuration. Claude also receives the sibling agentenv kit's `claude/settings.json` (without plugin keys) and statusline through `--settings`, which outranks `~/.claude/settings.json`, so host and sandbox match without modifying your files. The statusline runs on `node` from `PATH`. A missing kit or `node` prints a warning and launches without the baseline. Guests skip it, since agentenv already configured them. |
 | `docker` | Runs `agentenv-base` with the current directory at `/workspace`. Each invocation gets a fresh container. Workspace edits persist. Container-local sessions end with removal. Override the image with `AGENTLAUNCH_IMAGE`. Bind-mount write access depends on the image user’s access to the host directory. |
 | `sbx` | Creates or reopens a persistent microVM from the sibling `agentenv` kit. Override with `AGENTLAUNCH_KIT` (absolute kit directory or OCI kit reference). Each launch runs the agentenv entrypoint in the mounted workspace. |
 
