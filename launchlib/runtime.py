@@ -12,6 +12,7 @@ from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from .guest import BOOTSTRAP, packet
+from .harness import CREDENTIALS
 from .providers import LaunchError
 from .state import directory, lock, save
 
@@ -28,6 +29,14 @@ DEFAULT_NETWORK_ALLOW = (
 )
 # $0 is ENTRY. The INT handler keeps this wrapper alive when the harness dies of Ctrl+C.
 KEEP_SHELL = 'trap : INT; "$0" "$@"; trap - INT; exec "$0" bash -l'
+
+
+def kit_dir():
+    """Return the local agentenv kit directory that host launches read Claude's baseline from."""
+    kit = os.getenv("AGENTLAUNCH_KIT") or str(DEFAULT_KIT)
+    if not kit.startswith((".", "/", "~")):
+        raise LaunchError(f"AGENTLAUNCH_KIT {kit} is an OCI reference, not a local kit directory")
+    return Path(kit).expanduser().resolve(strict=True)
 
 
 def sbx_path(path):
@@ -167,14 +176,28 @@ def linked_worktree(path):
     return Worktree(main, branch, Path(path).resolve().relative_to(Path(top).resolve()))
 
 
+def mount_spec(spec):
+    """Resolve the host path of an sbx workspace spec, PATH[:GUEST_PATH][:ro]."""
+    host, sep, rest = spec.partition(":")
+    if not host:
+        raise LaunchError(f"invalid --mount {spec!r}: expected PATH[:GUEST_PATH][:ro]")
+    try:
+        resolved = Path(host).expanduser().resolve(strict=True)
+    except FileNotFoundError as exc:
+        raise LaunchError(f"--mount path not found: {host}") from exc
+    return sbx_path(resolved) + sep + rest
+
+
 def project_slug(ws):
     """Return the lowercase slug of a workspace's final folder, for POSIX or Windows paths."""
     basename = re.split(r"[\\/]+", ws.rstrip("\\/"))[-1]
     return re.sub(r"[^a-z0-9]+", "-", basename.lower()).strip("-")
 
 
-def sandbox(config, net):
-    """Open the sandbox for the current workspace and network policy.
+def sandbox(config, net, mounts=()):
+    """Open the sandbox for the current workspace, network policy and extra mounts.
+
+    Mounts can only be set when sbx creates the VM, so they select a distinct VM.
 
     A linked Git worktree gets a sandbox running on a private clone of its main checkout.
 
@@ -191,11 +214,12 @@ def sandbox(config, net):
                 "directory or an OCI reference"
             ) from exc
     ws = sbx_path(Path.cwd())
+    mounts = [mount_spec(m) for m in mounts]
     worktree = linked_worktree(Path.cwd())
     # sbx reports a clone sandbox's workspace as the main checkout it cloned.
     source = sbx_path(worktree.main) if worktree else ws
     rules = resources(config, net)
-    parts = [ws, kit, net["network"], rules]
+    parts = [ws, kit, net["network"], rules, *([sorted(mounts)] if mounts else [])]
     identity = json.dumps(parts + ["clone"] if worktree else parts)
     digest = hashlib.sha256(identity.encode()).hexdigest()[:16]
     legacy_name = "agentlaunch-" + digest
@@ -209,7 +233,7 @@ def sandbox(config, net):
         vm = listing(name, legacy_name)
         if vm is None:
             clone = ["--clone"] if worktree else []
-            subprocess.run(["sbx", "create", "--name", name, *clone, kit, source], check=True)
+            subprocess.run(["sbx", "create", "--name", name, *clone, kit, source, *mounts], check=True)
             vm = listing(name)
             if not vm or source not in vm.get("workspaces", []):
                 raise LaunchError(f"sbx did not report the requested workspace for {name}")
@@ -246,14 +270,7 @@ def clone_root(name, mount):
 def host(args, env):
     current = os.environ.copy()
     if args[0] == "claude" and "ANTHROPIC_BASE_URL" in env:
-        for key in (
-            "ANTHROPIC_API_KEY",
-            "ANTHROPIC_AUTH_TOKEN",
-            "CLAUDE_CODE_OAUTH_TOKEN",
-            "CLAUDE_CODE_USE_BEDROCK",
-            "CLAUDE_CODE_USE_VERTEX",
-            "CLAUDE_CODE_USE_FOUNDRY",
-        ):
+        for key in CREDENTIALS:
             current.pop(key, None)
     os.execvpe(args[0], args, current | env)
 
@@ -340,9 +357,9 @@ def sync_worktree(name, worktree):
         warn(f"could not fast-forward {worktree.branch}; the agent's commits are in {ref}")
 
 
-def sbx(args, config, net, keep_shell=False):
-    """Run args in the sbx VM for the current workspace and the host-side network policy net."""
-    name, guest, worktree = sandbox(config, net)
+def sbx(args, config, net, keep_shell=False, mounts=()):
+    """Run args in the sbx VM for the current workspace, network policy net and extra mounts."""
+    name, guest, worktree = sandbox(config, net, mounts)
     subprocess.run(
         ["sbx", "exec", "-i", name, "python3", "-I", "-c", BOOTSTRAP],
         input=packet(config),

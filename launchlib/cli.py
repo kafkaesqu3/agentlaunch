@@ -9,8 +9,24 @@ from pathlib import Path
 
 from . import guest, runtime
 from .configure import EDIT, provider_name, show, update
-from .harness import BUILD, TIERS, unattended_args
-from .providers import LaunchError, MissingCredential, choose, discover, resolve
+from .harness import (
+    BUILD,
+    TIERS,
+    apply_settings,
+    claude_baseline,
+    claude_oauth,
+    combine,
+    routing_settings,
+    unattended_args,
+)
+from .providers import (
+    LaunchError,
+    MissingCredential,
+    choose,
+    discover,
+    endpoint,
+    resolve,
+)
 from .state import load
 
 LAUNCH_TARGETS = (*BUILD, "shell")
@@ -40,7 +56,7 @@ def parser():
         dest="runtime",
         action="store_const",
         const="sbx",
-        help="run in a persistent workspace microVM (default)",
+        help="run in a persistent workspace microVM (default outside a sandbox)",
     )
     where.add_argument(
         "--docker",
@@ -50,7 +66,7 @@ def parser():
         help="run in a disposable Docker container",
     )
     where.add_argument("--runtime", choices=("host", "docker", "sbx"))
-    launch.set_defaults(runtime="sbx")
+    launch.set_defaults(runtime=None)
     permissions = launch.add_mutually_exclusive_group()
     permissions.add_argument(
         "--check-permissions", action="store_true", help="keep normal harness permissions in sbx"
@@ -58,6 +74,14 @@ def parser():
     permissions.add_argument("--skip-permissions", action="store_true", help=argparse.SUPPRESS)
     launch.add_argument(
         "--internet", action="store_true", help="allow broad sbx network access for this launch"
+    )
+    launch.add_argument(
+        "--mount",
+        action="append",
+        default=[],
+        metavar="PATH[:GUEST][:ro]",
+        help="mount an extra host folder in the sbx VM; applies only when the VM is created "
+        "and selects a distinct VM (repeatable)",
     )
     launch.add_argument("--profile", "--provider", dest="profile", help="endpoint profile")
     launch.add_argument("--model", help="one-launch model override")
@@ -71,6 +95,12 @@ def parser():
     provider.add_argument("--url", help="base URL, including any deployment path prefix")
     auth = provider.add_mutually_exclusive_group()
     auth.add_argument("--key-env", help="environment variable holding the provider credential")
+    provider.add_argument(
+        "--classifier",
+        metavar="MODEL",
+        help="Claude model this gateway serves for the auto-mode safety classifier "
+        "(claude unattended launches use auto mode); '' clears",
+    )
     provider.add_argument("--env-file", help="fallback KEY=VALUE file for this provider")
     provider.add_argument(
         "--protocol",
@@ -84,7 +114,11 @@ def parser():
         help="pin models in order, or omit IDs to restore discovery",
     )
     auth.add_argument("--key-stdin", action="store_true", help="save an API key from stdin")
-    provider.add_argument("--auth", choices=("bearer", "api-key"), help="authentication header")
+    provider.add_argument(
+        "--auth",
+        choices=("bearer", "api-key", "oauth"),
+        help="authentication header, or oauth for Claude's own login with no key",
+    )
     provider.add_argument("--sbx-placeholder", help="generated sbx-cs- placeholder for sbx launches")
     p = commands.add_parser("profile", help="create or update a named launch profile")
     p.add_argument("name")
@@ -92,6 +126,11 @@ def parser():
     p.add_argument("--provider")
     for tier in TIERS:
         p.add_argument(f"--{tier}", help=f"model for Claude's {tier} tier in this profile")
+    p.add_argument(
+        "--classifier",
+        metavar="MODEL",
+        help="override the provider's auto-mode classifier model for this profile; '' clears",
+    )
     p.add_argument("--models", nargs="*", help="profile picker shortlist, empty uses full catalog")
     commands.add_parser("profiles", help="list profiles and mark the default")
     sync = commands.add_parser("update", aliases=["sync"], help="refresh the saved model catalog")
@@ -150,24 +189,61 @@ def native(agent, mode, model):
     return args, env
 
 
-def local_command(config, selected, agent, model):
+def local_command(config, selected, agent, model, explicit=False):
+    """Build the host command and env, falling back to the harness login without a credential.
+
+    An explicitly chosen profile fails instead: the harness login may use another endpoint.
+    """
     name = provider_name(config, selected)
     profile = config["profiles"].get(selected, {})
     preferred = config["model_preferences"].get(agent, {}).get(selected)
     model = model or profile.get("model") or preferred
     if name == "native":
         return native(agent, "host", model)
+    spec = config["providers"][name]
+    if spec.get("auth") == "oauth":
+        # The login is Claude's own, so there is no credential to be missing.
+        if agent != "claude":
+            raise LaunchError(f"{name} uses Claude's OAuth login. Only claude can launch with it.")
+        return claude_oauth(endpoint(spec), model)
     try:
         gw = resolve(name, config)
     except MissingCredential as exc:
+        if explicit:
+            raise LaunchError(
+                f"{exc} Not using the harness's own login, which may route to another endpoint."
+            ) from exc
         print(f"agentlaunch: {exc} Continuing with the harness's own login.", file=sys.stderr)
         return native(agent, "host", model)
     models = profile.get("models") or config["providers"][name].get("models") or discover(gw)
     chosen = choose(models, agent, model)
-    if agent == "claude":
-        tiers = config["providers"][name].get("tiers", {}) | profile.get("tiers", {})
-        return BUILD[agent](gw, models, chosen, tiers)
-    return BUILD[agent](gw, models, chosen)
+    if agent != "claude":
+        return BUILD[agent](gw, models, chosen)
+    tiers = config["providers"][name].get("tiers", {}) | profile.get("tiers", {})
+    cmd, env = BUILD[agent](gw, models, chosen, tiers)
+    classifier = profile.get("classifier") or config["providers"][name].get("classifier")
+    if classifier:
+        # A gateway does not run the server-side review, so Claude Code must send its own
+        # classifier requests, which CLAUDE_CODE_AUTO_MODE_MODEL then routes to the gateway.
+        env["CLAUDE_CODE_AUTO_MODE_MODEL"] = classifier
+        env["CLAUDE_CODE_AUTO_MODE_SERVER"] = "0"
+    return cmd, env
+
+
+def with_claude_settings(cmd, env, outside_guest):
+    """Layer agentenv's baseline and this launch's routing over the user's Claude settings.
+
+    The baseline is skipped in a guest, which agentenv already configured. A missing kit warns
+    instead of failing the launch.
+    """
+    layers = []
+    if outside_guest:
+        try:
+            layers.append(claude_baseline(runtime.kit_dir()))
+        except (LaunchError, OSError, ValueError) as exc:
+            print(f"agentlaunch: launching without agentenv's Claude baseline: {exc}", file=sys.stderr)
+    layers.append(routing_settings(env))
+    return apply_settings(cmd, combine(*layers))
 
 
 def list_models(config, name):
@@ -183,19 +259,22 @@ def list_models(config, name):
 def launch_shell(args, extra, config):
     if args.runtime == "host":
         raise LaunchError("launch shell requires sbx or Docker")
+    if args.mount and args.runtime != "sbx":
+        raise LaunchError("--mount applies only to sbx launches")
     if any((args.agent, args.profile, args.model, args.check_permissions, args.skip_permissions)):
         raise LaunchError("launch shell accepts runtime options and Bash arguments after --")
     command = ["bash", *extra]
     data = guest.snapshot(config, sbx=args.runtime == "sbx")
     if args.runtime == "docker":
         return runtime.docker(command, {}, data)
-    return runtime.sbx(command, data, runtime.workspace_network(config))
+    net = runtime.workspace_network(config)
+    return runtime.sbx(command, data, net, mounts=args.mount)
 
 
 def sbx_profile(args, config, agent, selected, name):
     """Return the profile and provider to use in an sbx guest, which never receives real keys."""
     spec = config["providers"].get(name, {})
-    if name == "native" or spec.get("sbx_placeholder"):
+    if name == "native" or spec.get("sbx_placeholder") or spec.get("auth") == "oauth":
         return selected, name
     if args.profile or config["defaults"].get(agent):
         raise LaunchError(
@@ -207,7 +286,27 @@ def sbx_profile(args, config, agent, selected, name):
     return "native", "native"
 
 
+def resolve_guest_launch(args, config):
+    """Pick the runtime and, inside a sandbox, fill options from the saved launch."""
+    guest_state = config.get("guest")
+    if guest_state is None:
+        args.runtime = args.runtime or "sbx"
+        return
+    if args.runtime not in (None, "host"):
+        raise LaunchError("nested sandboxes are unsupported; launch from the host instead")
+    args.runtime = "host"
+    saved = guest_state.get("launch", {}).get(args.target or args.agent or config["default_agent"])
+    if not saved:
+        return
+    args.profile = args.profile or saved["profile"]
+    args.model = args.model or saved["model"]
+    if saved["skip_permissions"] and not args.check_permissions:
+        args.skip_permissions = True
+
+
 def execute(args, extra, config):
+    if args.mount and args.runtime != "sbx":
+        raise LaunchError("--mount applies only to sbx launches")
     agent = args.target or args.agent or config["default_agent"]
     selected = args.profile or config["defaults"].get(agent, config["default_profile"])
     name = provider_name(config, selected)
@@ -216,21 +315,33 @@ def execute(args, extra, config):
     if args.runtime in {"sbx", "docker"}:
         data = guest.snapshot(config, sbx=args.runtime == "sbx")
         command = ["agentlaunch", "launch", agent, "--host", "--profile", selected]
+        data["guest_launch"] = {
+            "agent": agent,
+            "profile": selected,
+            "model": args.model,
+            "skip_permissions": args.runtime == "sbx" and not args.check_permissions,
+        }
         if args.model:
             command += ["--model", args.model]
         if args.runtime == "sbx":
             if not args.check_permissions:
                 command.append("--skip-permissions")
             net = runtime.workspace_network(config)
-            return runtime.sbx([*command, "--", *extra], data, net, keep_shell=True)
+            return runtime.sbx(
+                [*command, "--", *extra], data, net, keep_shell=True, mounts=args.mount
+            )
         command += ["--", *extra]
         env = {}
         if name == "native":
             command, env = native(agent, "docker", args.model)
             command.extend(extra)
         return runtime.docker(command, env, data, keep_shell=True)
-    cmd, env = local_command(config, selected, agent, args.model)
-    cmd.extend(unattended_args(agent, extra) if args.skip_permissions else extra)
+    explicit = bool(args.profile or config["defaults"].get(agent))
+    cmd, env = local_command(config, selected, agent, args.model, explicit)
+    if agent == "claude":
+        cmd = with_claude_settings(cmd, env, outside_guest="guest" not in config)
+    auto = "CLAUDE_CODE_AUTO_MODE_MODEL" in env
+    cmd.extend(unattended_args(agent, extra, auto) if args.skip_permissions else extra)
     if agent == "opencode" and (
         not extra or extra[0].startswith("-") or extra[0] in {"models", "run", "mini"}
     ):
@@ -253,6 +364,8 @@ def main():
         if args.command in EDIT:
             return update(args)
         config = load()
+        if args.command == "launch":
+            resolve_guest_launch(args, config)
         if args.command == "launch" and args.internet:
             if args.runtime != "sbx":
                 raise LaunchError("--internet applies only to sbx launches")

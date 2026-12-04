@@ -95,6 +95,10 @@ def endpoint(spec):
 
 def resolve(name, config):
     spec = config["providers"][name]
+    if spec.get("auth") == "oauth":
+        raise MissingCredential(
+            f"{name} signs in with Claude's OAuth login, so it has no API key to authenticate with."
+        )
     key_var = spec.get("key_env", "")
     key = spec.get("api_key") or read_key(spec, key_var)
     if key_var == "ANTHROPIC_AUTH_TOKEN" and not key and os.getenv("ANTHROPIC_API_KEY"):

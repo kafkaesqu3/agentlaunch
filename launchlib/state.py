@@ -15,6 +15,35 @@ def directory():
     return Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config") / "agentlaunch"
 
 
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def write_private(prefix, text):
+    """Write text to a mode-0600 file named for this process and return its path.
+
+    The launcher execs its harness, so the PID, and the file named for it, stays with the
+    harness. Files left by launches whose process has exited are removed here.
+    """
+    root = directory()
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for old in root.glob(f"{prefix}-*.json"):
+        pid = old.stem.rpartition("-")[2]
+        if pid.isdigit() and not alive(int(pid)):
+            old.unlink(missing_ok=True)
+    path = root / f"{prefix}-{os.getpid()}.json"
+    path.unlink(missing_ok=True)
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as stream:
+        stream.write(text)
+    return path
+
+
 @contextmanager
 def lock(path):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

@@ -121,6 +121,15 @@ Legacy configurations are converted when read and saved on the next configuratio
 
 An explicit `provider NAME --url URL` takes precedence over the preset endpoint variable. Create additional named providers for additional keys, even when they share a URL. Use `--auth api-key` for an Anthropic `x-api-key` credential, or `--auth bearer` for a bearer token.
 
+Use `--auth oauth` for Claude's own account login, which needs no key:
+
+```sh
+agentlaunch provider anthropic_url --auth oauth
+agentlaunch claude --host --profile anthropic_url
+```
+
+An OAuth provider launches only Claude. The launch passes `--settings` env that sets `ANTHROPIC_BASE_URL` to the provider URL and blanks `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, the cloud-provider switches, `ANTHROPIC_MODEL` and the three `ANTHROPIC_DEFAULT_*_MODEL` pins. That beats gateway values pinned in `~/.claude/settings.json`. `CLAUDE_CODE_OAUTH_TOKEN` is left alone, since it is the login. Nothing is secret, so the JSON stays inline. Switching a provider to OAuth deletes its stored key and `url_env`, so an exported `ANTHROPIC_BASE_URL` cannot redirect the login. The provider has no catalog, tiers or classifier, and Claude's own model picker applies. `--model ID` still passes through. It needs no sbx placeholder, and `native` is unchanged.
+
 For host launches, configure the provider's real key with `--key-env` or `--key-stdin`. For `--sbx`, register the key with `sbx secret set-custom` for the endpoint and sandbox, then save the generated placeholder with `agentlaunch provider NAME --sbx-placeholder PLACEHOLDER`. Agentlaunch sends only the placeholder to sbx guests. The disposable `--docker` runtime still uses the regular provider credential.
 
 | Harness | What the remote endpoint must serve | What the launcher supplies |
@@ -135,7 +144,7 @@ A Messages-only enterprise endpoint can serve Claude and OpenCode directly. For 
 
 | Runtime | Workspace and lifecycle |
 | --- | --- |
-| `host` | Executes the installed CLI in the current directory with its existing user configuration. |
+| `host` | Executes the installed CLI in the current directory with its existing user configuration. Claude also receives the sibling agentenv kit's `claude/settings.json` (without plugin keys) and statusline through `--settings`, which outranks `~/.claude/settings.json`, so host and sandbox match without modifying your files. The statusline runs on `node` from `PATH`. A missing kit or `node` prints a warning and launches without the baseline. Guests skip it, since agentenv already configured them. Claude applies an `env` block in `settings.json` over the launcher's environment, so a profile that is not `native` also passes its endpoint, credential and models through `--settings`, which beats any value pinned there, and blanks the other credential variables. That file holds the credential, so it is written with mode `0600` as `claude-<pid>.json` beside `config.json`, and files left by exited launches are removed on the next launch. |
 | `docker` | Runs `agentenv-base` with the current directory at `/workspace`. Each invocation gets a fresh container. Workspace edits persist. Container-local sessions end with removal. Override the image with `AGENTLAUNCH_IMAGE`. Bind-mount write access depends on the image user’s access to the host directory. |
 | `sbx` | Creates or reopens a persistent microVM from the sibling `agentenv` kit. Override with `AGENTLAUNCH_KIT` (absolute kit directory or OCI kit reference). Each launch runs the agentenv entrypoint in the mounted workspace. |
 
@@ -173,7 +182,7 @@ agentlaunch network internet
 agentlaunch network restricted
 ```
 
-After a harness exits in sbx or Docker, you land in Bash inside the guest (Ctrl+D leaves).\n\nPass `--internet` to `agentlaunch launch` (or `agentlaunch shell`) to use internet mode for that one sbx launch without changing the saved policy.
+After a harness exits in sbx or Docker, you land in Bash inside the guest (Ctrl+D leaves). Run `agentlaunch launch claude` there to relaunch with the same profile, model, and permission mode; the guest never starts nested sandboxes.\n\nPass `--mount PATH[:GUEST_PATH][:ro]` (repeatable) to `agentlaunch launch` or `agentlaunch shell` to mount extra host folders in the sbx VM, for example `--mount ~/docs:ro --mount ~/data:/workspace/data`. sbx fixes mounts when it creates the VM, so a different mount set selects a different VM; the flag has no effect on a VM that already exists with that set.\n\nPass `--internet` to `agentlaunch launch` (or `agentlaunch shell`) to use internet mode for that one sbx launch without changing the saved policy.
 
 These commands save the policy for the current workspace only, for subsequent sbx launches there. Restricted mode combines the default TCP allowlist, each configured endpoint’s host and port, and the workspace’s explicit allowlist. The kit, existing sbx global rules and organization policy still apply. Internet mode requests the sbx wildcard TCP allow rule. Launching with a different workspace, kit, access mode or set of effective network rules selects a distinct VM. Switching back reopens the previous VM and its history. `sbx ls` lists them. Inspect effective rules with `sbx policy ls SANDBOX`. Docker uses ordinary Docker networking. Loopback provider URLs are translated to `host.docker.internal` in both guest runtimes. On Linux Docker the proxy must listen on an address reachable from the bridge.
 

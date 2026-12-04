@@ -2,6 +2,7 @@ import hashlib
 import io
 import json
 import os
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -11,6 +12,12 @@ from unittest.mock import patch
 from launchlib import guest, harness, providers, runtime, state
 
 CLI = Path(__file__).resolve().parents[1] / "agentlaunch"
+
+
+def settings_in(argv):
+    """Return the settings Claude was given, inline JSON or a private file."""
+    value = argv[argv.index("--settings") + 1]
+    return json.loads(value if value.startswith("{") else Path(value).read_text())
 
 
 class ProfileTests(unittest.TestCase):
@@ -104,13 +111,156 @@ print(json.dumps(sys.argv[1:]))
 """,
         )
         args = json.loads(self.run_cli("--host", "--", "-p", "literal $HOME argument"))
-        picker = json.loads(args[args.index("--settings") + 1])["modelPicker"]
+        picker = settings_in(args)["modelPicker"]
         self.assertEqual(picker["options"], [{"model": "team/two", "label": "team/two"}])
         self.assertEqual(args[-2:], ["-p", "literal $HOME argument"])
         self.assertEqual(self.run_cli("models", "demo").splitlines(), ["one", "team/two"])
         self.assertEqual(self.run_cli("models", "work").splitlines(), ["team/two"])
         self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
         self.assertNotIn("test-credential", self.run_cli("providers"))
+
+    def make_kit(self):
+        """Create a minimal agentenv kit and stub the node its statusline runs on."""
+        kit = self.root / "kit"
+        (kit / "claude").mkdir(parents=True)
+        (kit / "lib" / "statusline").mkdir(parents=True)
+        baseline = {"env": {"BASELINE": "1"}, "enabledPlugins": {"p@m": True}}
+        (kit / "claude" / "settings.json").write_text(json.dumps(baseline))
+        (kit / "lib" / "statusline" / "claude.mjs").write_text("")
+        self.stub("node", "")
+        self.env["AGENTLAUNCH_KIT"] = str(kit)
+        return kit
+
+    def host_claude_settings(self, *args):
+        """Launch the claude stub on the host and return the --settings JSON it received."""
+        self.stub("claude", "import json, sys\nprint(json.dumps(sys.argv[1:]))\n")
+        return settings_in(json.loads(self.run_cli("claude", "--host", *args)))
+
+    def test_host_claude_launch_applies_agentenv_baseline(self):
+        kit = self.make_kit()
+        settings = self.host_claude_settings("--profile", "work")
+        self.assertEqual(settings["env"]["BASELINE"], "1")
+        self.assertNotIn("enabledPlugins", settings)
+        self.assertIn("modelPicker", settings)
+        self.assertEqual(settings["statusLine"]["type"], "command")
+        node, script = shlex.split(settings["statusLine"]["command"])
+        self.assertEqual(node, "node")
+        self.assertEqual(script, str(kit / "lib" / "statusline" / "claude.mjs"))
+
+    def test_native_host_claude_launch_applies_agentenv_baseline(self):
+        self.make_kit()
+        settings = self.host_claude_settings()
+        self.assertEqual(settings["env"], {"BASELINE": "1"})
+        self.assertNotIn("modelPicker", settings)
+
+    def test_guest_claude_launch_keeps_its_own_config(self):
+        self.make_kit()
+        config = json.loads(self.config.read_text())
+        config["guest"] = {"launch": {}}
+        self.config.write_text(json.dumps(config))
+        settings = self.host_claude_settings("--profile", "work")
+        self.assertEqual(sorted(settings), ["env", "modelPicker"])
+        self.assertNotIn("BASELINE", settings["env"])
+
+    def test_explicit_profile_without_credential_does_not_launch(self):
+        self.run_cli(
+            "provider", "nokey", "--url", "http://localhost:4000", "--key-env", "NO_SUCH_KEY_VAR"
+        )
+        self.stub("claude", "print('launched')")
+        failure = self.run_cli("claude", "--host", "--profile", "nokey", success=False)
+        self.assertIn("NO_SUCH_KEY_VAR", failure)
+        self.assertIn("Not using the harness's own login", failure)
+
+    def test_gateway_launch_pins_routing_over_user_settings(self):
+        self.stub("claude", "import json, sys\nprint(json.dumps(sys.argv[1:]))\n")
+        argv = json.loads(self.run_cli("claude", "--host", "--profile", "work"))
+        env = settings_in(argv)["env"]
+        self.assertEqual(env["ANTHROPIC_BASE_URL"], "http://localhost:4000/path")
+        self.assertEqual(env["ANTHROPIC_AUTH_TOKEN"], "test-credential")
+        self.assertEqual(env["ANTHROPIC_API_KEY"], "")
+        self.assertEqual(env["CLAUDE_CODE_USE_BEDROCK"], "")
+        path = Path(argv[argv.index("--settings") + 1])
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn("test-credential", " ".join(argv))
+
+    def oauth_launch(self, *args, success=True):
+        """Launch the claude stub under the anthropic_url OAuth provider and return its argv."""
+        self.run_cli("provider", "anthropic_url", "--auth", "oauth")
+        self.stub("claude", "import json, sys\nprint(json.dumps(sys.argv[1:]))\n")
+        out = self.run_cli("claude", "--host", "--profile", "anthropic_url", *args, success=success)
+        return json.loads(out) if success else out
+
+    def test_oauth_provider_launches_claude_pinned_to_anthropic_without_a_key(self):
+        # A gateway URL exported in the shell must not redirect the login.
+        self.env["ANTHROPIC_BASE_URL"] = "https://gateway.invalid"
+        argv = self.oauth_launch()
+        env = settings_in(argv)["env"]
+        self.assertEqual(env["ANTHROPIC_BASE_URL"], "https://api.anthropic.com")
+        for pinned in (
+            "ANTHROPIC_AUTH_TOKEN",
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_MODEL",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+            "ANTHROPIC_DEFAULT_SONNET_MODEL",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL",
+            "CLAUDE_CODE_USE_BEDROCK",
+        ):
+            self.assertEqual(env[pinned], "", pinned)
+        self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", env)
+        self.assertNotIn("modelPicker", settings_in(argv))
+        self.assertNotIn("--model", argv)
+        self.assertTrue(argv[argv.index("--settings") + 1].startswith("{"), "settings stay inline")
+
+    def test_oauth_launch_passes_an_explicit_model(self):
+        argv = self.oauth_launch("--model", "claude-opus-5-5")
+        self.assertEqual(argv[argv.index("--model") + 1], "claude-opus-5-5")
+
+    def test_oauth_provider_serves_only_claude(self):
+        self.run_cli("provider", "demo", "--auth", "oauth")
+        failure = self.run_cli("codex", "--host", "--profile", "demo", success=False)
+        self.assertIn("Only claude", failure)
+
+    def test_oauth_provider_drops_stored_credentials_and_needs_none(self):
+        self.run_cli("provider", "demo", "--auth", "oauth")
+        spec = json.loads(self.config.read_text())["providers"]["demo"]
+        self.assertEqual(spec["auth"], "oauth")
+        self.assertFalse({"api_key", "key_env", "env_file"} & spec.keys())
+        self.run_cli("provider", "fresh", "--url", "https://api.anthropic.com", "--auth", "oauth")
+        failure = self.run_cli("provider", "demo", "--auth", "bearer", success=False)
+        self.assertIn("--auth oauth", failure)
+
+    def test_oauth_provider_rejects_key_options(self):
+        failure = self.run_cli(
+            "provider", "demo", "--auth", "oauth", "--key-env", "SOME_KEY", success=False
+        )
+        self.assertIn("takes no key option", failure)
+
+    def test_oauth_provider_has_no_model_catalog_to_sync(self):
+        self.run_cli("provider", "fresh", "--url", "https://api.anthropic.com", "--auth", "oauth")
+        self.assertIn("OAuth login", self.run_cli("sync", "fresh", success=False))
+
+    def test_stale_private_settings_are_removed_on_launch(self):
+        finished = subprocess.Popen(["true"])
+        finished.wait()
+        stale = self.config.parent / f"claude-{finished.pid}.json"
+        stale.write_text("{}")
+        self.host_claude_settings("--profile", "work")
+        self.assertFalse(stale.exists())
+
+    def test_missing_kit_warns_and_launches_without_baseline(self):
+        self.stub("claude", "import json, sys\nprint(json.dumps(sys.argv[1:]))\n")
+        self.env["AGENTLAUNCH_KIT"] = str(self.root / "absent")
+        result = subprocess.run(
+            [CLI, "claude", "--host", "--profile", "work"],
+            env=self.env,
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("launching without agentenv's Claude baseline", result.stderr)
+        self.assertNotIn("statusLine", settings_in(json.loads(result.stdout)))
 
     def test_docker_uses_workspace_and_translates_loopback(self):
         self.stub(
@@ -296,6 +446,37 @@ else:
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(json.loads(self.config.read_text())["defaults"], {})
 
+    def enter_guest(self, launch=None):
+        """Import this host's snapshot into a guest config dir and point the CLI at it."""
+        source = json.loads(self.config.read_text())
+        guest_root = self.root / "guest"
+        incoming = guest.snapshot(source)
+        if launch:
+            incoming["guest_launch"] = launch
+        with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(guest_root)}, clear=True):
+            guest.import_config(incoming)
+        self.env["XDG_CONFIG_HOME"] = str(guest_root)
+
+    def test_bare_launch_in_guest_reuses_saved_launch(self):
+        self.enter_guest(
+            {"agent": "claude", "profile": "work", "model": "team/two", "skip_permissions": True}
+        )
+        self.stub(
+            "claude",
+            "import os, sys\nprint(os.environ['ANTHROPIC_MODEL'], *sys.argv[1:])\n",
+        )
+        out = self.run_cli("launch", "claude")
+        self.assertTrue(out.startswith("team/two "), out)
+        self.assertIn("--dangerously-skip-permissions", out)
+        saved = json.loads((self.root / "guest" / "agentlaunch" / "config.json").read_text())
+        self.assertEqual(saved["guest"]["launch"]["claude"]["profile"], "work")
+        self.assertNotIn("guest_launch", saved)
+        self.assertNotIn("guest", json.loads(self.config.read_text()))
+
+    def test_guest_rejects_nested_sandbox(self):
+        self.enter_guest()
+        self.assertIn("nested sandboxes", self.run_cli("launch", "claude", "--sbx", success=False))
+
     def test_private_config_and_profile_errors(self):
         self.assertIn("unknown profile", self.run_cli("--profile", "bad", success=False))
         self.config.chmod(0o644)
@@ -423,6 +604,38 @@ elif cmd[0] == "policy":
         rules = [json.loads(line) for line in (self.root / "rules").read_text().splitlines()]
         self.assertEqual(rules[-1][-1], "**")
         self.assertEqual(json.loads(self.config.read_text())["workspaces"], {})
+
+    def test_mount_flag_passes_extra_workspaces_to_create(self):
+        self.assertIn("only to sbx", self.run_cli("--host", "--mount", "x", success=False))
+        self.env["AGENTLAUNCH_KIT"] = "test/kit"
+        extra = self.root / "extra"
+        extra.mkdir()
+        self.stub(
+            "sbx",
+            """
+import json, sys
+from pathlib import Path
+cmd = sys.argv[1:]
+db = Path("inventory")
+items = json.loads(db.read_text()) if db.exists() else []
+if cmd[0] == "ls":
+    print(json.dumps(items))
+elif cmd[0] == "create":
+    with Path("creates").open("a") as f:
+        print(json.dumps(cmd), file=f)
+    items.append({"name": cmd[2], "id": "id" + cmd[2], "workspaces": [str(Path.cwd())]})
+    db.write_text(json.dumps(items))
+""",
+        )
+        self.run_cli("shell", "--mount", f"{extra}:/data:ro")
+        self.run_cli("shell", "--mount", f"{extra}:/data:ro")
+        self.run_cli("shell")
+        creates = [json.loads(x) for x in (self.root / "creates").read_text().splitlines()]
+        self.assertEqual(len(creates), 2)
+        self.assertEqual(creates[0][-2:], [str(self.root), f"{extra.resolve()}:/data:ro"])
+        self.assertEqual(creates[1][-1], str(self.root))
+        self.assertNotEqual(creates[0][2], creates[1][2])
+        self.assertIn("not found", self.run_cli("shell", "--mount", "/nope", success=False))
 
     def test_sandbox_reopens_existing_hash_only_name(self):
         self.env["AGENTLAUNCH_KIT"] = "test/kit"
@@ -567,6 +780,35 @@ elif cmd[0] == "exec":
                 self.assertNotIn(flag, json.loads(host))
 
 
+    def test_classifier_selects_auto_mode_for_claude_only(self):
+        self.run_cli("provider", "demo", "--classifier", "claude-sonnet-4-6")
+        self.stub(
+            "claude",
+            "import json, os, sys\n"
+            'print(json.dumps([os.environ.get("CLAUDE_CODE_AUTO_MODE_MODEL"),'
+            ' os.environ.get("CLAUDE_CODE_AUTO_MODE_SERVER"), sys.argv[1:]]))',
+        )
+        model, server, argv = json.loads(
+            self.run_cli("claude", "--host", "--profile", "work", "--skip-permissions", "--")
+        )
+        self.assertEqual((model, server), ("claude-sonnet-4-6", "0"))
+        self.assertEqual(argv[argv.index("--permission-mode") + 1], "auto")
+        self.assertNotIn("--dangerously-skip-permissions", argv)
+        model, _, argv = json.loads(self.run_cli("claude", "--host", "--profile", "work", "--"))
+        self.assertEqual(model, "claude-sonnet-4-6")
+        self.assertNotIn("--permission-mode", argv)
+        self.run_cli("profile", "work", "--classifier", "claude-haiku-5-5")
+        model, _, _ = json.loads(self.run_cli("claude", "--host", "--profile", "work", "--"))
+        self.assertEqual(model, "claude-haiku-5-5")
+        self.run_cli("profile", "work", "--classifier", "")
+        self.run_cli("provider", "demo", "--classifier", "")
+        model, server, argv = json.loads(
+            self.run_cli("claude", "--host", "--profile", "work", "--skip-permissions", "--")
+        )
+        self.assertEqual((model, server), (None, None))
+        self.assertIn("--dangerously-skip-permissions", argv)
+
+
 class ProviderTests(unittest.TestCase):
     def test_paginated_anthropic_catalog(self):
         gateway = providers.Gateway("example", "https://example.test/path", "anthropic", "k", True)
@@ -629,6 +871,20 @@ class ProviderTests(unittest.TestCase):
             cli.sbx_profile(args, config, "codex", "litellm", "litellm"), ("litellm", "litellm")
         )
 
+    def test_oauth_provider_needs_no_sbx_credential_and_survives_the_snapshot(self):
+        from argparse import Namespace
+
+        from launchlib import cli
+
+        spec = {"url": "https://api.anthropic.com", "auth": "oauth"}
+        config = {"providers": {"oauth": spec}, "defaults": {}, "workspaces": {}}
+        self.assertEqual(
+            cli.sbx_profile(Namespace(profile="oauth"), config, "claude", "oauth", "oauth"),
+            ("oauth", "oauth"),
+        )
+        for sbx in (True, False):
+            self.assertEqual(guest.snapshot(config, sbx=sbx)["providers"]["oauth"], spec)
+
     def test_openrouter_models_filtered_from_rdsec(self):
         models = [
             "claude-sonnet-5",
@@ -663,6 +919,21 @@ class MissingCredentialTests(unittest.TestCase):
             with patch("sys.stderr", io.StringIO()):
                 cmd, _ = cli.local_command(config, config["default_profile"], "opencode", None)
         self.assertEqual(cmd[0], "opencode")
+
+    def test_explicit_profile_without_key_fails_instead_of_falling_back(self):
+        from launchlib import cli
+
+        config = {
+            "default_profile": "litellm",
+            "defaults": {},
+            "model_preferences": {},
+            "providers": {"litellm": dict(providers.PRESETS["litellm"])},
+            "profiles": {},
+        }
+        with patch.dict(os.environ, {}, clear=False) as env:
+            env.pop("LITELLM_MASTER_KEY", None)
+            with self.assertRaisesRegex(providers.LaunchError, "Not using the harness's own login"):
+                cli.local_command(config, "litellm", "claude", None, explicit=True)
 
 
 class KeepShellTests(unittest.TestCase):
