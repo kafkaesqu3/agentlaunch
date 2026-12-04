@@ -14,11 +14,19 @@ from .harness import (
     TIERS,
     apply_settings,
     claude_baseline,
+    claude_oauth,
     combine,
     routing_settings,
     unattended_args,
 )
-from .providers import LaunchError, MissingCredential, choose, discover, resolve
+from .providers import (
+    LaunchError,
+    MissingCredential,
+    choose,
+    discover,
+    endpoint,
+    resolve,
+)
 from .state import load
 
 LAUNCH_TARGETS = (*BUILD, "shell")
@@ -106,7 +114,11 @@ def parser():
         help="pin models in order, or omit IDs to restore discovery",
     )
     auth.add_argument("--key-stdin", action="store_true", help="save an API key from stdin")
-    provider.add_argument("--auth", choices=("bearer", "api-key"), help="authentication header")
+    provider.add_argument(
+        "--auth",
+        choices=("bearer", "api-key", "oauth"),
+        help="authentication header, or oauth for Claude's own login with no key",
+    )
     provider.add_argument("--sbx-placeholder", help="generated sbx-cs- placeholder for sbx launches")
     p = commands.add_parser("profile", help="create or update a named launch profile")
     p.add_argument("name")
@@ -188,6 +200,12 @@ def local_command(config, selected, agent, model, explicit=False):
     model = model or profile.get("model") or preferred
     if name == "native":
         return native(agent, "host", model)
+    spec = config["providers"][name]
+    if spec.get("auth") == "oauth":
+        # The login is Claude's own, so there is no credential to be missing.
+        if agent != "claude":
+            raise LaunchError(f"{name} uses Claude's OAuth login. Only claude can launch with it.")
+        return claude_oauth(endpoint(spec), model)
     try:
         gw = resolve(name, config)
     except MissingCredential as exc:
@@ -256,7 +274,7 @@ def launch_shell(args, extra, config):
 def sbx_profile(args, config, agent, selected, name):
     """Return the profile and provider to use in an sbx guest, which never receives real keys."""
     spec = config["providers"].get(name, {})
-    if name == "native" or spec.get("sbx_placeholder"):
+    if name == "native" or spec.get("sbx_placeholder") or spec.get("auth") == "oauth":
         return selected, name
     if args.profile or config["defaults"].get(agent):
         raise LaunchError(

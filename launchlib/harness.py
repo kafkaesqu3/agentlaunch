@@ -18,6 +18,8 @@ CREDENTIALS = (
     "CLAUDE_CODE_USE_VERTEX",
     "CLAUDE_CODE_USE_FOUNDRY",
 )
+# Model variables that name a gateway's models, which Anthropic's own API does not serve.
+MODEL_PINS = ("ANTHROPIC_MODEL", *(f"ANTHROPIC_DEFAULT_{tier.upper()}_MODEL" for tier in TIERS))
 # Plugin keys make Claude install software. `agentenv install` owns that, not a launch.
 PROVISIONED = ("enabledPlugins", "extraKnownMarketplaces")
 
@@ -100,6 +102,20 @@ def claude(gw, models, model, tiers=None):
             (m for m in models if tier in m.lower()), model
         )
     return ["claude", "--model", model, "--settings", json.dumps({"modelPicker": picker})], env
+
+
+def claude_oauth(url, model=None):
+    """Build Claude's command for its OAuth login against url, with no API key.
+
+    The --settings env sets the endpoint and blanks every API credential and model pin, so
+    values pinned in ~/.claude/settings.json for a gateway reach neither Anthropic nor the model
+    picker. CLAUDE_CODE_OAUTH_TOKEN stays, since it is the OAuth login. Nothing here is secret,
+    so the JSON travels inline.
+    """
+    blanks = [*(key for key in CREDENTIALS if key != "CLAUDE_CODE_OAUTH_TOKEN"), *MODEL_PINS]
+    env = {**dict.fromkeys(blanks, ""), "ANTHROPIC_BASE_URL": url}
+    cmd = ["claude", *(["--model", model] if model else []), "--settings", json.dumps({"env": env})]
+    return cmd, {}
 
 
 def codex(gw, models, model):

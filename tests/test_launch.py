@@ -183,6 +183,62 @@ print(json.dumps(sys.argv[1:]))
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         self.assertNotIn("test-credential", " ".join(argv))
 
+    def oauth_launch(self, *args, success=True):
+        """Launch the claude stub under the anthropic_url OAuth provider and return its argv."""
+        self.run_cli("provider", "anthropic_url", "--auth", "oauth")
+        self.stub("claude", "import json, sys\nprint(json.dumps(sys.argv[1:]))\n")
+        out = self.run_cli("claude", "--host", "--profile", "anthropic_url", *args, success=success)
+        return json.loads(out) if success else out
+
+    def test_oauth_provider_launches_claude_pinned_to_anthropic_without_a_key(self):
+        # A gateway URL exported in the shell must not redirect the login.
+        self.env["ANTHROPIC_BASE_URL"] = "https://gateway.invalid"
+        argv = self.oauth_launch()
+        env = settings_in(argv)["env"]
+        self.assertEqual(env["ANTHROPIC_BASE_URL"], "https://api.anthropic.com")
+        for pinned in (
+            "ANTHROPIC_AUTH_TOKEN",
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_MODEL",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+            "ANTHROPIC_DEFAULT_SONNET_MODEL",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL",
+            "CLAUDE_CODE_USE_BEDROCK",
+        ):
+            self.assertEqual(env[pinned], "", pinned)
+        self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", env)
+        self.assertNotIn("modelPicker", settings_in(argv))
+        self.assertNotIn("--model", argv)
+        self.assertTrue(argv[argv.index("--settings") + 1].startswith("{"), "settings stay inline")
+
+    def test_oauth_launch_passes_an_explicit_model(self):
+        argv = self.oauth_launch("--model", "claude-opus-5-5")
+        self.assertEqual(argv[argv.index("--model") + 1], "claude-opus-5-5")
+
+    def test_oauth_provider_serves_only_claude(self):
+        self.run_cli("provider", "demo", "--auth", "oauth")
+        failure = self.run_cli("codex", "--host", "--profile", "demo", success=False)
+        self.assertIn("Only claude", failure)
+
+    def test_oauth_provider_drops_stored_credentials_and_needs_none(self):
+        self.run_cli("provider", "demo", "--auth", "oauth")
+        spec = json.loads(self.config.read_text())["providers"]["demo"]
+        self.assertEqual(spec["auth"], "oauth")
+        self.assertFalse({"api_key", "key_env", "env_file"} & spec.keys())
+        self.run_cli("provider", "fresh", "--url", "https://api.anthropic.com", "--auth", "oauth")
+        failure = self.run_cli("provider", "demo", "--auth", "bearer", success=False)
+        self.assertIn("--auth oauth", failure)
+
+    def test_oauth_provider_rejects_key_options(self):
+        failure = self.run_cli(
+            "provider", "demo", "--auth", "oauth", "--key-env", "SOME_KEY", success=False
+        )
+        self.assertIn("takes no key option", failure)
+
+    def test_oauth_provider_has_no_model_catalog_to_sync(self):
+        self.run_cli("provider", "fresh", "--url", "https://api.anthropic.com", "--auth", "oauth")
+        self.assertIn("OAuth login", self.run_cli("sync", "fresh", success=False))
+
     def test_stale_private_settings_are_removed_on_launch(self):
         finished = subprocess.Popen(["true"])
         finished.wait()
@@ -797,6 +853,20 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(
             cli.sbx_profile(args, config, "codex", "litellm", "litellm"), ("litellm", "litellm")
         )
+
+    def test_oauth_provider_needs_no_sbx_credential_and_survives_the_snapshot(self):
+        from argparse import Namespace
+
+        from launchlib import cli
+
+        spec = {"url": "https://api.anthropic.com", "auth": "oauth"}
+        config = {"providers": {"oauth": spec}, "defaults": {}, "workspaces": {}}
+        self.assertEqual(
+            cli.sbx_profile(Namespace(profile="oauth"), config, "claude", "oauth", "oauth"),
+            ("oauth", "oauth"),
+        )
+        for sbx in (True, False):
+            self.assertEqual(guest.snapshot(config, sbx=sbx)["providers"]["oauth"], spec)
 
     def test_openrouter_models_filtered_from_rdsec(self):
         models = [

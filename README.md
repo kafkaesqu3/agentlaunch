@@ -121,6 +121,15 @@ Legacy configurations are converted when read and saved on the next configuratio
 
 An explicit `provider NAME --url URL` takes precedence over the preset endpoint variable. Create additional named providers for additional keys, even when they share a URL. Use `--auth api-key` for an Anthropic `x-api-key` credential, or `--auth bearer` for a bearer token.
 
+Use `--auth oauth` for Claude's own account login, which needs no key:
+
+```sh
+agentlaunch provider anthropic_url --auth oauth
+agentlaunch claude --host --profile anthropic_url
+```
+
+An OAuth provider launches only Claude. The launch passes `--settings` env that sets `ANTHROPIC_BASE_URL` to the provider URL and blanks `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, the cloud-provider switches, `ANTHROPIC_MODEL` and the three `ANTHROPIC_DEFAULT_*_MODEL` pins. That beats gateway values pinned in `~/.claude/settings.json`. `CLAUDE_CODE_OAUTH_TOKEN` is left alone, since it is the login. Nothing is secret, so the JSON stays inline. Switching a provider to OAuth deletes its stored key and `url_env`, so an exported `ANTHROPIC_BASE_URL` cannot redirect the login. The provider has no catalog, tiers or classifier, and Claude's own model picker applies. `--model ID` still passes through. It needs no sbx placeholder, and `native` is unchanged.
+
 For host launches, configure the provider's real key with `--key-env` or `--key-stdin`. For `--sbx`, register the key with `sbx secret set-custom` for the endpoint and sandbox, then save the generated placeholder with `agentlaunch provider NAME --sbx-placeholder PLACEHOLDER`. Agentlaunch sends only the placeholder to sbx guests. The disposable `--docker` runtime still uses the regular provider credential.
 
 | Harness | What the remote endpoint must serve | What the launcher supplies |

@@ -41,7 +41,22 @@ def set_classifier(target, classifier):
         target.pop("classifier", None)
 
 
+def set_oauth(args, spec):
+    """Switch a provider to Claude's OAuth login: no stored key, and a fixed endpoint.
+
+    The endpoint stops following its URL variable, so an ambient ANTHROPIC_BASE_URL cannot send
+    the login to another host.
+    """
+    if args.key_env or args.key_stdin or args.env_file or args.sbx_placeholder:
+        raise LaunchError("--auth oauth uses Claude's own login and takes no key option")
+    for key in ("key_env", "api_key", "env_file", "sbx_placeholder", "url_env"):
+        spec.pop(key, None)
+    spec["auth"] = "oauth"
+
+
 def set_auth(args, spec):
+    if args.auth == "oauth":
+        return set_oauth(args, spec)
     if args.key_env:
         if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", args.key_env):
             raise LaunchError("--key-env must name an environment variable")
@@ -77,8 +92,11 @@ def provider(args, config):
     set_auth(args, spec)
     set_classifier(spec, args.classifier)
     set_models(spec, args.models)
-    if "url" not in spec or not (spec.get("key_env") or spec.get("api_key")):
-        raise LaunchError("new providers require --url and either --key-env or --key-stdin")
+    keyed = spec.get("auth") == "oauth" or spec.get("key_env") or spec.get("api_key")
+    if "url" not in spec or not keyed:
+        raise LaunchError(
+            "new providers require --url and one of --key-env, --key-stdin or --auth oauth"
+        )
 
 
 def profile(args, config):
@@ -191,6 +209,8 @@ def show(config, command):
         for name, spec in config["providers"].items():
             url = os.getenv(spec.get("url_env", "")) or spec["url"]
             source = "stored key" if spec.get("api_key") else spec.get("key_env", "")
+            if spec.get("auth") == "oauth":
+                source = "Claude OAuth login"
             print(name, url, source, sep="\t")
         print("native\tHarness or sbx kit login")
     return 0
