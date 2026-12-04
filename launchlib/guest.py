@@ -91,9 +91,15 @@ def _merge_group(group, current, incoming):
 def import_config(incoming):
     """Refresh changed host entries and preserve guest-local defaults and catalog updates."""
     path = directory() / "config.json"
+    incoming = dict(incoming)
+    launch = incoming.pop("guest_launch", None)
     with lock(path.with_suffix(".lock")):
         current = load() if path.exists() else copy.deepcopy(incoming)
         current.setdefault("host_imports", {})
+        # The "guest" section marks this config as a sandbox's and remembers each launch.
+        saved = current.setdefault("guest", {}).setdefault("launch", {})
+        if launch:
+            saved[launch["agent"]] = launch
         for group in ("providers", "profiles", "model_preferences"):
             _merge_group(group, current, incoming)
         save(path, current)

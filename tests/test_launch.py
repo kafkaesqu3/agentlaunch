@@ -296,6 +296,37 @@ else:
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(json.loads(self.config.read_text())["defaults"], {})
 
+    def enter_guest(self, launch=None):
+        """Import this host's snapshot into a guest config dir and point the CLI at it."""
+        source = json.loads(self.config.read_text())
+        guest_root = self.root / "guest"
+        incoming = guest.snapshot(source)
+        if launch:
+            incoming["guest_launch"] = launch
+        with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(guest_root)}, clear=True):
+            guest.import_config(incoming)
+        self.env["XDG_CONFIG_HOME"] = str(guest_root)
+
+    def test_bare_launch_in_guest_reuses_saved_launch(self):
+        self.enter_guest(
+            {"agent": "claude", "profile": "work", "model": "team/two", "skip_permissions": True}
+        )
+        self.stub(
+            "claude",
+            "import os, sys\nprint(os.environ['ANTHROPIC_MODEL'], *sys.argv[1:])\n",
+        )
+        out = self.run_cli("launch", "claude")
+        self.assertTrue(out.startswith("team/two "), out)
+        self.assertIn("--dangerously-skip-permissions", out)
+        saved = json.loads((self.root / "guest" / "agentlaunch" / "config.json").read_text())
+        self.assertEqual(saved["guest"]["launch"]["claude"]["profile"], "work")
+        self.assertNotIn("guest_launch", saved)
+        self.assertNotIn("guest", json.loads(self.config.read_text()))
+
+    def test_guest_rejects_nested_sandbox(self):
+        self.enter_guest()
+        self.assertIn("nested sandboxes", self.run_cli("launch", "claude", "--sbx", success=False))
+
     def test_private_config_and_profile_errors(self):
         self.assertIn("unknown profile", self.run_cli("--profile", "bad", success=False))
         self.config.chmod(0o644)

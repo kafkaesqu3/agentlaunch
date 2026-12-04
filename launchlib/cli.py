@@ -40,7 +40,7 @@ def parser():
         dest="runtime",
         action="store_const",
         const="sbx",
-        help="run in a persistent workspace microVM (default)",
+        help="run in a persistent workspace microVM (default outside a sandbox)",
     )
     where.add_argument(
         "--docker",
@@ -50,7 +50,7 @@ def parser():
         help="run in a disposable Docker container",
     )
     where.add_argument("--runtime", choices=("host", "docker", "sbx"))
-    launch.set_defaults(runtime="sbx")
+    launch.set_defaults(runtime=None)
     permissions = launch.add_mutually_exclusive_group()
     permissions.add_argument(
         "--check-permissions", action="store_true", help="keep normal harness permissions in sbx"
@@ -236,6 +236,24 @@ def sbx_profile(args, config, agent, selected, name):
     return "native", "native"
 
 
+def resolve_guest_launch(args, config):
+    """Pick the runtime and, inside a sandbox, fill options from the saved launch."""
+    guest_state = config.get("guest")
+    if guest_state is None:
+        args.runtime = args.runtime or "sbx"
+        return
+    if args.runtime not in (None, "host"):
+        raise LaunchError("nested sandboxes are unsupported; launch from the host instead")
+    args.runtime = "host"
+    saved = guest_state.get("launch", {}).get(args.target or args.agent or config["default_agent"])
+    if not saved:
+        return
+    args.profile = args.profile or saved["profile"]
+    args.model = args.model or saved["model"]
+    if saved["skip_permissions"] and not args.check_permissions:
+        args.skip_permissions = True
+
+
 def execute(args, extra, config):
     if args.mount and args.runtime != "sbx":
         raise LaunchError("--mount applies only to sbx launches")
@@ -247,6 +265,12 @@ def execute(args, extra, config):
     if args.runtime in {"sbx", "docker"}:
         data = guest.snapshot(config, sbx=args.runtime == "sbx")
         command = ["agentlaunch", "launch", agent, "--host", "--profile", selected]
+        data["guest_launch"] = {
+            "agent": agent,
+            "profile": selected,
+            "model": args.model,
+            "skip_permissions": args.runtime == "sbx" and not args.check_permissions,
+        }
         if args.model:
             command += ["--model", args.model]
         if args.runtime == "sbx":
@@ -287,6 +311,8 @@ def main():
         if args.command in EDIT:
             return update(args)
         config = load()
+        if args.command == "launch":
+            resolve_guest_launch(args, config)
         if args.command == "launch" and args.internet:
             if args.runtime != "sbx":
                 raise LaunchError("--internet applies only to sbx launches")
