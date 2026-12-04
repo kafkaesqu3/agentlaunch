@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Add repeatable `launch --mount PATH[:GUEST][:ro]` to mount extra host folders in an sbx VM. Mounts are passed to `sbx create`, so each mount set selects its own VM.
 - Add default sbx TCP allow rules for Exa MCP, Astral releases, and the configured Tailscale destinations. Suppress normal network policy output during sandbox startup.
 - Add `profile --haiku/--sonnet/--opus ID` so a profile pins the models Claude's tier aliases resolve to, instead of relying on name matching or `cc-switch`. A `tiers` map on a provider applies to launches that use the provider name; a profile's tiers override it per tier.
 - Open Bash in the sbx or Docker guest after a harness exits, instead of returning straight to the host.

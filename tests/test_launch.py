@@ -424,6 +424,38 @@ elif cmd[0] == "policy":
         self.assertEqual(rules[-1][-1], "**")
         self.assertEqual(json.loads(self.config.read_text())["workspaces"], {})
 
+    def test_mount_flag_passes_extra_workspaces_to_create(self):
+        self.assertIn("only to sbx", self.run_cli("--host", "--mount", "x", success=False))
+        self.env["AGENTLAUNCH_KIT"] = "test/kit"
+        extra = self.root / "extra"
+        extra.mkdir()
+        self.stub(
+            "sbx",
+            """
+import json, sys
+from pathlib import Path
+cmd = sys.argv[1:]
+db = Path("inventory")
+items = json.loads(db.read_text()) if db.exists() else []
+if cmd[0] == "ls":
+    print(json.dumps(items))
+elif cmd[0] == "create":
+    with Path("creates").open("a") as f:
+        print(json.dumps(cmd), file=f)
+    items.append({"name": cmd[2], "id": "id" + cmd[2], "workspaces": [str(Path.cwd())]})
+    db.write_text(json.dumps(items))
+""",
+        )
+        self.run_cli("shell", "--mount", f"{extra}:/data:ro")
+        self.run_cli("shell", "--mount", f"{extra}:/data:ro")
+        self.run_cli("shell")
+        creates = [json.loads(x) for x in (self.root / "creates").read_text().splitlines()]
+        self.assertEqual(len(creates), 2)
+        self.assertEqual(creates[0][-2:], [str(self.root), f"{extra.resolve()}:/data:ro"])
+        self.assertEqual(creates[1][-1], str(self.root))
+        self.assertNotEqual(creates[0][2], creates[1][2])
+        self.assertIn("not found", self.run_cli("shell", "--mount", "/nope", success=False))
+
     def test_sandbox_reopens_existing_hash_only_name(self):
         self.env["AGENTLAUNCH_KIT"] = "test/kit"
         self.run_cli("network", "internet")

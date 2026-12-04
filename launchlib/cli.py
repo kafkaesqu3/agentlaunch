@@ -59,6 +59,14 @@ def parser():
     launch.add_argument(
         "--internet", action="store_true", help="allow broad sbx network access for this launch"
     )
+    launch.add_argument(
+        "--mount",
+        action="append",
+        default=[],
+        metavar="PATH[:GUEST][:ro]",
+        help="mount an extra host folder in the sbx VM; applies only when the VM is created "
+        "and selects a distinct VM (repeatable)",
+    )
     launch.add_argument("--profile", "--provider", dest="profile", help="endpoint profile")
     launch.add_argument("--model", help="one-launch model override")
     use = commands.add_parser("use", help="save the common fallback profile")
@@ -201,13 +209,16 @@ def list_models(config, name):
 def launch_shell(args, extra, config):
     if args.runtime == "host":
         raise LaunchError("launch shell requires sbx or Docker")
+    if args.mount and args.runtime != "sbx":
+        raise LaunchError("--mount applies only to sbx launches")
     if any((args.agent, args.profile, args.model, args.check_permissions, args.skip_permissions)):
         raise LaunchError("launch shell accepts runtime options and Bash arguments after --")
     command = ["bash", *extra]
     data = guest.snapshot(config, sbx=args.runtime == "sbx")
     if args.runtime == "docker":
         return runtime.docker(command, {}, data)
-    return runtime.sbx(command, data, runtime.workspace_network(config))
+    net = runtime.workspace_network(config)
+    return runtime.sbx(command, data, net, mounts=args.mount)
 
 
 def sbx_profile(args, config, agent, selected, name):
@@ -226,6 +237,8 @@ def sbx_profile(args, config, agent, selected, name):
 
 
 def execute(args, extra, config):
+    if args.mount and args.runtime != "sbx":
+        raise LaunchError("--mount applies only to sbx launches")
     agent = args.target or args.agent or config["default_agent"]
     selected = args.profile or config["defaults"].get(agent, config["default_profile"])
     name = provider_name(config, selected)
@@ -240,7 +253,9 @@ def execute(args, extra, config):
             if not args.check_permissions:
                 command.append("--skip-permissions")
             net = runtime.workspace_network(config)
-            return runtime.sbx([*command, "--", *extra], data, net, keep_shell=True)
+            return runtime.sbx(
+                [*command, "--", *extra], data, net, keep_shell=True, mounts=args.mount
+            )
         command += ["--", *extra]
         env = {}
         if name == "native":
