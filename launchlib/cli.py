@@ -177,7 +177,11 @@ def native(agent, mode, model):
     return args, env
 
 
-def local_command(config, selected, agent, model):
+def local_command(config, selected, agent, model, explicit=False):
+    """Build the host command and env, falling back to the harness login without a credential.
+
+    An explicitly chosen profile fails instead: the harness login may use another endpoint.
+    """
     name = provider_name(config, selected)
     profile = config["profiles"].get(selected, {})
     preferred = config["model_preferences"].get(agent, {}).get(selected)
@@ -187,6 +191,10 @@ def local_command(config, selected, agent, model):
     try:
         gw = resolve(name, config)
     except MissingCredential as exc:
+        if explicit:
+            raise LaunchError(
+                f"{exc} Not using the harness's own login, which may route to another endpoint."
+            ) from exc
         print(f"agentlaunch: {exc} Continuing with the harness's own login.", file=sys.stderr)
         return native(agent, "host", model)
     models = profile.get("models") or config["providers"][name].get("models") or discover(gw)
@@ -310,7 +318,8 @@ def execute(args, extra, config):
             command, env = native(agent, "docker", args.model)
             command.extend(extra)
         return runtime.docker(command, env, data, keep_shell=True)
-    cmd, env = local_command(config, selected, agent, args.model)
+    explicit = bool(args.profile or config["defaults"].get(agent))
+    cmd, env = local_command(config, selected, agent, args.model, explicit)
     if agent == "claude":
         cmd = with_claude_settings(cmd, env, outside_guest="guest" not in config)
     auto = "CLAUDE_CODE_AUTO_MODE_MODEL" in env

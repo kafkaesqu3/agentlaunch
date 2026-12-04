@@ -162,6 +162,15 @@ print(json.dumps(sys.argv[1:]))
         self.assertEqual(sorted(settings), ["env", "modelPicker"])
         self.assertNotIn("BASELINE", settings["env"])
 
+    def test_explicit_profile_without_credential_does_not_launch(self):
+        self.run_cli(
+            "provider", "nokey", "--url", "http://localhost:4000", "--key-env", "NO_SUCH_KEY_VAR"
+        )
+        self.stub("claude", "print('launched')")
+        failure = self.run_cli("claude", "--host", "--profile", "nokey", success=False)
+        self.assertIn("NO_SUCH_KEY_VAR", failure)
+        self.assertIn("Not using the harness's own login", failure)
+
     def test_gateway_launch_pins_routing_over_user_settings(self):
         self.stub("claude", "import json, sys\nprint(json.dumps(sys.argv[1:]))\n")
         argv = json.loads(self.run_cli("claude", "--host", "--profile", "work"))
@@ -823,6 +832,21 @@ class MissingCredentialTests(unittest.TestCase):
             with patch("sys.stderr", io.StringIO()):
                 cmd, _ = cli.local_command(config, config["default_profile"], "opencode", None)
         self.assertEqual(cmd[0], "opencode")
+
+    def test_explicit_profile_without_key_fails_instead_of_falling_back(self):
+        from launchlib import cli
+
+        config = {
+            "default_profile": "litellm",
+            "defaults": {},
+            "model_preferences": {},
+            "providers": {"litellm": dict(providers.PRESETS["litellm"])},
+            "profiles": {},
+        }
+        with patch.dict(os.environ, {}, clear=False) as env:
+            env.pop("LITELLM_MASTER_KEY", None)
+            with self.assertRaisesRegex(providers.LaunchError, "Not using the harness's own login"):
+                cli.local_command(config, "litellm", "claude", None, explicit=True)
 
 
 class KeepShellTests(unittest.TestCase):
