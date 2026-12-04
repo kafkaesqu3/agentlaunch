@@ -28,6 +28,10 @@ behavior to the harness. Defer proposals without a clear launcher responsibility
 
 
 
-## Developing
+# Rules
+
+Dont make changes to your sister project agentenv. Tell me when the fix requires changing the agentenv, and describe what is needed for the other agent
+
+# Developing
 
 Git commit when you are done implementing a task
