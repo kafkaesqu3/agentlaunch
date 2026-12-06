@@ -128,7 +128,7 @@ def provision_opencode(config):
     if not target.is_file():
         return
     settings = json.loads(target.read_text())
-    providers = settings.setdefault("providers", {})
+    providers = settings.setdefault("provider", {})
     for name, spec in config["providers"].items():
         if not spec.get("models"):
             continue

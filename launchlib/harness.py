@@ -144,23 +144,23 @@ def codex(gw, models, model):
 
 def opencode_provider(gw, models, key):
     """Return opencode's provider entry for a gateway; key is a literal or an {env:VAR} ref."""
-    adapter = "anthropic" if gw.protocol == "anthropic" else "openai-compatible"
-    provider = {
+    adapter = "@ai-sdk/anthropic" if gw.protocol == "anthropic" else "@ai-sdk/openai-compatible"
+    options = {"baseURL": gw.url + "/v1", "apiKey": key}
+    if gw.api_key_header:
+        options["headers"] = {"x-api-key": key}
+    elif gw.protocol == "anthropic":
+        options["headers"] = {"Authorization": "Bearer " + key}
+    return {
         "name": gw.name,
-        "package": "@opencode/ai/providers/" + adapter,
-        "settings": {"baseURL": gw.url + "/v1", "apiKey": key},
+        "npm": adapter,
+        "options": options,
         "models": {m: {"name": m} for m in models},
     }
-    if gw.api_key_header:
-        provider["headers"] = {"x-api-key": key}
-    elif gw.protocol == "anthropic":
-        provider["headers"] = {"Authorization": "Bearer " + key}
-    return provider
 
 
 def opencode(gw, models, model):
     provider = opencode_provider(gw, models, "{env:AGENTLAUNCH_API_KEY}")
-    config = {"model": "agentlaunch/" + model, "providers": {"agentlaunch": provider}}
+    config = {"model": "agentlaunch/" + model, "provider": {"agentlaunch": provider}}
     return ["opencode"], {
         "OPENCODE_CONFIG_CONTENT": json.dumps(config),
         "AGENTLAUNCH_API_KEY": gw.key,
