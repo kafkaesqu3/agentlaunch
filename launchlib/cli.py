@@ -358,10 +358,6 @@ def execute(args, extra, config):
         cmd = with_claude_settings(cmd, env, outside_guest="guest" not in config)
     auto = "CLAUDE_CODE_AUTO_MODE_MODEL" in env
     cmd.extend(unattended_args(agent, extra, auto) if args.skip_permissions else extra)
-    if agent == "opencode" and (
-        not extra or extra[0].startswith("-") or extra[0] in {"models", "run", "mini"}
-    ):
-        cmd.append("--standalone")
     runtime.host(cmd, env)
 
 
