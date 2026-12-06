@@ -194,8 +194,21 @@ def project_slug(ws):
     return re.sub(r"[^a-z0-9]+", "-", basename.lower()).strip("-")
 
 
-def sandbox(config, net, mounts=()):
+def sandbox_name(value):
+    """Validate a user-chosen sandbox name."""
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", value) or len(value) > MAX_SANDBOX_NAME_LENGTH:
+        raise LaunchError(
+            f"invalid sandbox name {value!r}. Use lowercase letters, digits, '-', '_' or '.', "
+            f"starting with a letter or digit, up to {MAX_SANDBOX_NAME_LENGTH} characters"
+        )
+    return value
+
+
+def sandbox(config, net, mounts=(), custom=None):
     """Open the sandbox for the current workspace, network policy and extra mounts.
+
+    A custom name selects (creating if needed) the sandbox with that name, whatever its
+    network policy or mounts; the policy is applied once, when the sandbox is created.
 
     Mounts can only be set when sbx creates the VM, so they select a distinct VM.
 
@@ -227,10 +240,15 @@ def sandbox(config, net, mounts=()):
     project_limit = MAX_SANDBOX_NAME_LENGTH - len("sbx--") - len(short)
     project = project_slug(ws)[:project_limit].rstrip("-") or "workspace"
     name = f"sbx-{project}-{short}"
+    lookup = (name, legacy_name)
+    if custom:
+        name = sandbox_name(custom)
+        legacy_name = "named-" + name
+        lookup = (name,)
     # Keep the record and lock keyed by the full legacy name; also reopen legacy-named sandboxes.
     record = directory() / "sandboxes" / (legacy_name + ".json")
     with lock(record.with_suffix(".lock")):
-        vm = listing(name, legacy_name)
+        vm = listing(*lookup)
         if vm is None:
             clone = ["--clone"] if worktree else []
             subprocess.run(["sbx", "create", "--name", name, *clone, kit, source, *mounts], check=True)
@@ -357,9 +375,9 @@ def sync_worktree(name, worktree):
         warn(f"could not fast-forward {worktree.branch}; the agent's commits are in {ref}")
 
 
-def sbx(args, config, net, keep_shell=False, mounts=()):
+def sbx(args, config, net, keep_shell=False, mounts=(), name=None):
     """Run args in the sbx VM for the current workspace, network policy net and extra mounts."""
-    name, guest, worktree = sandbox(config, net, mounts)
+    name, guest, worktree = sandbox(config, net, mounts, name)
     subprocess.run(
         ["sbx", "exec", "-i", name, "python3", "-I", "-c", BOOTSTRAP],
         input=packet(config),

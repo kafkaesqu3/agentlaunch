@@ -29,7 +29,7 @@ Start with `agentlaunch profiles` if you want to see what you can launch with, o
 | Command | When to use it |
 | --- | --- |
 | `agentlaunch` | Start your configured default harness (Claude on a fresh setup) in the workspace's sbx microVM. |
-| `agentlaunch launch claude\|codex\|opencode` | Choose which harness to start. For example, `agentlaunch codex` is shorthand for `agentlaunch launch codex`. Add `--host` to run on the current machine, `--docker` for a fresh container, or `--sbx` for the default persistent microVM. Use `--profile NAME` and `--model ID` to override those choices for this launch. |
+| `agentlaunch launch claude\|codex\|opencode` | Choose which harness to start. For example, `agentlaunch codex` is shorthand for `agentlaunch launch codex`. Add `--host` to run on the current machine, `--docker` for a fresh container, or `--sbx` for the default persistent microVM (`--sbx NAME` creates or reopens a sandbox by that name). Use `--profile NAME` and `--model ID` to override those choices for this launch. |
 | `agentlaunch launch shell` | Open Bash in the workspace's sbx microVM. `agentlaunch shell` does the same thing. Add `--docker` for Bash in a fresh container. |
 | `agentlaunch providers` | See the configured endpoints and where their credentials come from. |
 | `agentlaunch provider NAME` | Add or edit a shared API endpoint. A new provider needs `--url URL` and either `--key-env VARIABLE` or `--key-stdin`. You can launch with the provider's name directly as a profile. |

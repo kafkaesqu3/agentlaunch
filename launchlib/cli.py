@@ -32,6 +32,14 @@ from .state import load
 LAUNCH_TARGETS = (*BUILD, "shell")
 
 
+class SbxAction(argparse.Action):
+    """Select the sbx runtime, optionally naming the sandbox to create or reuse."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        namespace.runtime = "sbx"
+        namespace.sandbox_name = values
+
+
 def parser():
     cli = argparse.ArgumentParser(
         prog="agentlaunch",
@@ -53,10 +61,13 @@ def parser():
     )
     where.add_argument(
         "--sbx",
-        dest="runtime",
-        action="store_const",
-        const="sbx",
-        help="run in a persistent workspace microVM (default outside a sandbox)",
+        nargs="?",
+        const=None,
+        default=argparse.SUPPRESS,
+        action=SbxAction,
+        metavar="NAME",
+        help="run in a persistent workspace microVM (default outside a sandbox); "
+        "give NAME to create or reuse a sandbox by that name",
     )
     where.add_argument(
         "--docker",
@@ -66,7 +77,7 @@ def parser():
         help="run in a disposable Docker container",
     )
     where.add_argument("--runtime", choices=("host", "docker", "sbx"))
-    launch.set_defaults(runtime=None)
+    launch.set_defaults(runtime=None, sandbox_name=None)
     permissions = launch.add_mutually_exclusive_group()
     permissions.add_argument(
         "--check-permissions", action="store_true", help="keep normal harness permissions in sbx"
@@ -268,7 +279,7 @@ def launch_shell(args, extra, config):
     if args.runtime == "docker":
         return runtime.docker(command, {}, data)
     net = runtime.workspace_network(config)
-    return runtime.sbx(command, data, net, mounts=args.mount)
+    return runtime.sbx(command, data, net, mounts=args.mount, name=args.sandbox_name)
 
 
 def sbx_profile(args, config, agent, selected, name):
@@ -328,7 +339,12 @@ def execute(args, extra, config):
                 command.append("--skip-permissions")
             net = runtime.workspace_network(config)
             return runtime.sbx(
-                [*command, "--", *extra], data, net, keep_shell=True, mounts=args.mount
+                [*command, "--", *extra],
+                data,
+                net,
+                keep_shell=True,
+                mounts=args.mount,
+                name=args.sandbox_name,
             )
         command += ["--", *extra]
         env = {}
@@ -360,6 +376,8 @@ def main():
     ):
         options = ["launch", *options]
     args = parser().parse_args(options)
+    if getattr(args, "sandbox_name", None) in LAUNCH_TARGETS and not args.target:
+        args.target, args.sandbox_name = args.sandbox_name, None  # `--sbx claude` is not a name
     try:
         if args.command in EDIT:
             return update(args)

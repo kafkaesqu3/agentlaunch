@@ -578,6 +578,12 @@ elif cmd[0] == "exec":
         items[-1]["id"] = "different-id"
         inventory.write_text(json.dumps(items))
         self.assertIn("identity mismatch", self.run_cli(*args, success=False))
+        self.assertEqual(json.loads(self.run_cli("--sbx", "scratch", *args))[1], "claude")
+        self.assertEqual(json.loads(self.run_cli("--sbx", "scratch"))[0], "launch")
+        self.assertEqual(
+            [i["name"] for i in json.loads(inventory.read_text())].count("scratch"), 1
+        )
+        self.assertIn("invalid sandbox name", self.run_cli("--sbx", "Bad Name", success=False))
 
     def test_internet_flag_applies_to_one_launch(self):
         self.assertIn("only to sbx", self.run_cli("--host", "--internet", success=False))
