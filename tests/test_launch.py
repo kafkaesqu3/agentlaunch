@@ -457,8 +457,8 @@ else:
         written = json.loads((oc / "opencode.json").read_text())
         self.assertEqual(written["share"], "disabled")
         self.assertEqual(set(written["provider"]), {"demo"})
-        demo = written["providers"]["demo"]
-        self.assertEqual(demo["settings"]["apiKey"], "test-credential")
+        demo = written["provider"]["demo"]
+        self.assertEqual(demo["options"]["apiKey"], "test-credential")
         self.assertEqual(set(demo["models"]), {"one", "team/two"})
         self.assertEqual((oc / "opencode.json").stat().st_mode & 0o777, 0o600)
 
