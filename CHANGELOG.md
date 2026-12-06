@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Every sbx or Docker launch now registers each provider that has a credential and a cached catalog (`agentlaunch sync NAME`) in the guest's opencode config, so opencode lists LiteLLM and the others whichever harness started the guest. The provider's own `agentlaunch` entry still applies to `launch opencode`. Codex and Claude are unchanged.
 - `--sbx NAME` creates or reopens the sbx sandbox with that name, whatever its network policy or mounts (applied once, on creation). Bare `--sbx` still derives a name from the workspace.
 - Add `provider NAME --auth oauth` for Claude's own account login with no key. Claude launches with `--settings` env that sets `ANTHROPIC_BASE_URL` to the provider URL and blanks the API-key, auth-token and model pins, so a gateway pinned in `~/.claude/settings.json` cannot capture it. An OAuth provider is exempt from the missing-credential failure for explicit profiles, drops its stored key and `url_env`, and needs no sbx placeholder. `native` is unchanged.
 - A host launch that names a profile (`--profile`, or a default set with `use`) now fails when its credential is missing, instead of starting the harness's own login, which could send the session to a different endpoint such as one pinned in `~/.claude/settings.json`. An unnamed launch still falls back with a warning.

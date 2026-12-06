@@ -142,18 +142,24 @@ def codex(gw, models, model):
     return args, {"AGENTLAUNCH_API_KEY": gw.key}
 
 
-def opencode(gw, models, model):
+def opencode_provider(gw, models, key):
+    """Return opencode's provider entry for a gateway; key is a literal or an {env:VAR} ref."""
     adapter = "anthropic" if gw.protocol == "anthropic" else "openai-compatible"
     provider = {
         "name": gw.name,
         "package": "@opencode/ai/providers/" + adapter,
-        "settings": {"baseURL": gw.url + "/v1", "apiKey": "{env:AGENTLAUNCH_API_KEY}"},
+        "settings": {"baseURL": gw.url + "/v1", "apiKey": key},
         "models": {m: {"name": m} for m in models},
     }
     if gw.api_key_header:
-        provider["headers"] = {"x-api-key": "{env:AGENTLAUNCH_API_KEY}"}
+        provider["headers"] = {"x-api-key": key}
     elif gw.protocol == "anthropic":
-        provider["headers"] = {"Authorization": "Bearer {env:AGENTLAUNCH_API_KEY}"}
+        provider["headers"] = {"Authorization": "Bearer " + key}
+    return provider
+
+
+def opencode(gw, models, model):
+    provider = opencode_provider(gw, models, "{env:AGENTLAUNCH_API_KEY}")
     config = {"model": "agentlaunch/" + model, "providers": {"agentlaunch": provider}}
     return ["opencode"], {
         "OPENCODE_CONFIG_CONTENT": json.dumps(config),

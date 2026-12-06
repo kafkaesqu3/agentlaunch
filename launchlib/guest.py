@@ -5,11 +5,14 @@ import copy
 import hashlib
 import io
 import json
+import os
 import zipfile
+from pathlib import Path
 from importlib.resources import files
 
+from .harness import opencode_provider
 from .providers import MissingCredential, endpoint, guest_url, resolve
-from .state import directory, load, lock, save
+from .state import directory, load, lock, save, write_text_private
 
 # Executed by the guest's system Python before agentlaunch is on its PATH.
 BOOTSTRAP = """
@@ -103,3 +106,35 @@ def import_config(incoming):
         for group in ("providers", "profiles", "model_preferences"):
             _merge_group(group, current, incoming)
         save(path, current)
+    provision_opencode(current)
+
+
+def opencode_dir():
+    """Return opencode's config directory in this guest, as the agentenv kit lays it out."""
+    base = os.getenv("OPENCODE_CONFIG_DIR")
+    if base:
+        return Path(base)
+    return Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode"
+
+
+def provision_opencode(config):
+    """Register every provider that has a credential and a cached catalog with opencode.
+
+    Runs on each launch, so opencode lists the same providers whichever harness started the
+    guest. An agentlaunch-launched opencode still gets its own provider at launch. Providers
+    without a catalog are skipped; run `agentlaunch sync NAME` on the host to cache one.
+    """
+    target = opencode_dir() / "opencode.json"
+    if not target.is_file():
+        return
+    settings = json.loads(target.read_text())
+    providers = settings.setdefault("providers", {})
+    for name, spec in config["providers"].items():
+        if not spec.get("models"):
+            continue
+        try:
+            gw = resolve(name, config)
+        except MissingCredential:
+            continue
+        providers[name] = opencode_provider(gw, spec["models"], gw.key)
+    write_text_private(target, json.dumps(settings, indent=2) + "\n")

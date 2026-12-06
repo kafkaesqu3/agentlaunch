@@ -52,6 +52,18 @@ def lock(path):
         yield
 
 
+def write_text_private(path, text):
+    """Replace path with text, readable only by this user."""
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as stream:
+        try:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(text)
+            stream.close()
+            os.replace(stream.name, path)
+        finally:
+            Path(stream.name).unlink(missing_ok=True)
+
+
 def save(path, obj):
     with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as stream:
         try:

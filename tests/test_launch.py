@@ -446,6 +446,28 @@ else:
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(json.loads(self.config.read_text())["defaults"], {})
 
+    def test_guest_opencode_lists_every_provider_with_a_catalog(self):
+        source = json.loads(self.config.read_text())
+        source["providers"]["bare"] = {"url": "http://bare.test", "api_key": "k"}  # no catalog
+        oc = self.root / "guest" / "opencode"
+        oc.mkdir(parents=True)
+        (oc / "opencode.json").write_text(json.dumps({"share": "disabled"}))
+        with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.root / "guest")}, clear=True):
+            guest.import_config(guest.snapshot(source))
+        written = json.loads((oc / "opencode.json").read_text())
+        self.assertEqual(written["share"], "disabled")
+        self.assertEqual(set(written["providers"]), {"demo"})
+        demo = written["providers"]["demo"]
+        self.assertEqual(demo["settings"]["apiKey"], "test-credential")
+        self.assertEqual(set(demo["models"]), {"one", "team/two"})
+        self.assertEqual((oc / "opencode.json").stat().st_mode & 0o777, 0o600)
+
+    def test_guest_without_opencode_config_is_left_alone(self):
+        source = json.loads(self.config.read_text())
+        with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.root / "guest")}, clear=True):
+            guest.import_config(guest.snapshot(source))
+        self.assertFalse((self.root / "guest" / "opencode").exists())
+
     def enter_guest(self, launch=None):
         """Import this host's snapshot into a guest config dir and point the CLI at it."""
         source = json.loads(self.config.read_text())
