@@ -24,7 +24,9 @@ DEFAULT_NETWORK_ALLOW = (
     "100.85.107.118",
     "100.85.107.118:8080",
     "mcp.exa.ai:443",
+    "models.opencode.ai:443",
     "mother.taild22c7.ts.net:4000",
+    "opencode.ai:443",
     "releases.astral.sh:443",
 )
 # $0 is ENTRY. The INT handler keeps this wrapper alive when the harness dies of Ctrl+C.

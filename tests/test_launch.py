@@ -590,7 +590,9 @@ elif cmd[0] == "exec":
             "100.85.107.118:8080",
             "host.docker.internal:4000",
             "mcp.exa.ai:443",
+            "models.opencode.ai:443",
             "mother.taild22c7.ts.net:4000",
+            "opencode.ai:443",
             "releases.astral.sh:443",
         }.issubset(r[-1] for r in rules[:-1]))
         self.assertEqual(rules[-1][-1], "**")
