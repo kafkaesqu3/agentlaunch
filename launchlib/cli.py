@@ -363,6 +363,9 @@ def execute(args, extra, config):
         cmd = with_claude_settings(cmd, env, outside_guest="guest" not in config)
     auto = "CLAUDE_CODE_AUTO_MODE_MODEL" in env
     cmd.extend(unattended_args(agent, extra, auto) if args.skip_permissions else extra)
+    if agent == "opencode" and "OTUI_USE_ALTERNATE_SCREEN" not in os.environ:
+        # Render on the main screen so the buffer stays in scrollback after exit, as in agentenv.
+        env["OTUI_USE_ALTERNATE_SCREEN"] = "false"
     runtime.host(cmd, env)
 
 

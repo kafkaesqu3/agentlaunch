@@ -119,6 +119,12 @@ print(json.dumps(sys.argv[1:]))
         self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
         self.assertNotIn("test-credential", self.run_cli("providers"))
 
+    def test_host_opencode_renders_on_main_screen(self):
+        self.stub("opencode", "import os\nprint(os.environ.get('OTUI_USE_ALTERNATE_SCREEN'))\n")
+        self.assertEqual(self.run_cli("opencode", "--host").strip(), "false")
+        self.env["OTUI_USE_ALTERNATE_SCREEN"] = "true"
+        self.assertEqual(self.run_cli("opencode", "--host").strip(), "true")
+
     def make_kit(self):
         """Create a minimal agentenv kit and stub the node its statusline runs on."""
         kit = self.root / "kit"
