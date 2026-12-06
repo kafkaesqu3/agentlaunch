@@ -48,6 +48,13 @@ def parser():
         "Place harness or Bash arguments after --.",
     )
     commands = cli.add_subparsers(dest="command")
+    add_command = commands.add_parser
+
+    def add_described(name, *, help, **kwargs):
+        """Add a subcommand whose own --help repeats its summary."""
+        return add_command(name, help=help, description=help[0].upper() + help[1:] + ".", **kwargs)
+
+    commands.add_parser = add_described
     launch = commands.add_parser("launch", help="start a harness or open Bash")
     launch.add_argument("target", choices=LAUNCH_TARGETS, nargs="?")
     launch.add_argument("--agent", choices=BUILD, help=argparse.SUPPRESS)

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Every subcommand's `--help` now opens with a description (e.g. `profiles -h`), instead of showing only usage and `-h`.
 - Host opencode launches set `OTUI_USE_ALTERNATE_SCREEN=false` (unless already set), so the TUI buffer stays in terminal scrollback after exit, as in agentenv images.
 - Fix opencode provider config: use the `provider` key with `npm` and `options`, as opencode reads it. The old `providers`/`package`/`settings` shape was ignored, so opencode reported `Provider not found: agentlaunch` and showed no gateway models.
 - Every launch refreshes the provider's cached model catalog first (sbx and Docker launches refresh every provider), so the harness model picker matches what the provider serves now. An unreachable provider keeps its cache with a warning; profiles with an explicit `--models` list stay pinned.
