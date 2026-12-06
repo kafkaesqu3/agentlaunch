@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from . import guest, runtime
-from .configure import EDIT, provider_name, show, update
+from .configure import EDIT, provider_name, refresh_catalogs, show, update
 from .harness import (
     BUILD,
     TIERS,
@@ -321,6 +321,11 @@ def execute(args, extra, config):
     agent = args.target or args.agent or config["default_agent"]
     selected = args.profile or config["defaults"].get(agent, config["default_profile"])
     name = provider_name(config, selected)
+    if "guest" not in config:
+        # Catalogs are cached; refresh so the model picker lists what the provider serves now.
+        # A sandbox registers every provider with opencode, so it refreshes all of them.
+        refresh_catalogs(config["providers"] if args.runtime in {"sbx", "docker"} else [name])
+        config["providers"] = load()["providers"]
     if args.runtime == "sbx":
         selected, name = sbx_profile(args, config, agent, selected, name)
     if args.runtime in {"sbx", "docker"}:

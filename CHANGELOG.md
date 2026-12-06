@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Every launch refreshes the provider's cached model catalog first (sbx and Docker launches refresh every provider), so the harness model picker matches what the provider serves now. An unreachable provider keeps its cache with a warning; profiles with an explicit `--models` list stay pinned.
 - Fix `launch opencode --host` printing opencode's help: stop passing `--standalone`, which opencode 1.18 rejects.
 - Add `opencode.ai:443` and `models.opencode.ai:443` to the default sbx allow rules, so opencode can load its model catalog.
 - Every sbx or Docker launch now registers each provider that has a credential and a cached catalog (`agentlaunch sync NAME`) in the guest's opencode config, so opencode lists LiteLLM and the others whichever harness started the guest. The provider's own `agentlaunch` entry still applies to `launch opencode`. Codex and Claude are unchanged.

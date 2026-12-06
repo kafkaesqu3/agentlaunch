@@ -7,7 +7,15 @@ from pathlib import Path
 
 from .harness import TIERS
 from .runtime import allow_network, running_workspace_sandbox, sbx_path
-from .providers import LaunchError, base, discover, filter_openrouter_models, model_ids, resolve
+from .providers import (
+    LaunchError,
+    MissingCredential,
+    base,
+    discover,
+    filter_openrouter_models,
+    model_ids,
+    resolve,
+)
 from .state import directory, load, lock, save
 
 
@@ -166,6 +174,34 @@ def sync(args, config):
     models = filter_openrouter_models(discover(resolve(name, config)), name)
     config["providers"][name]["models"] = models
     return f"{name}: {len(models)} models"
+
+
+def refresh_catalogs(names):
+    """Re-fetch and save each named provider's catalog before a launch.
+
+    A provider without a credential keeps its cached catalog silently; an unreachable one
+    keeps it with a warning, since the model picker may then be stale.
+    """
+    with lock(directory() / "config.lock"):
+        config = load()
+        changed = False
+        for name in names:
+            spec = config["providers"].get(name)
+            if not spec or spec.get("auth") == "oauth":
+                continue
+            try:
+                models = filter_openrouter_models(discover(resolve(name, config)), name)
+            except MissingCredential:
+                continue
+            except LaunchError as exc:
+                print(f"agentlaunch: {name} catalog not refreshed, using cache. {exc}",
+                      file=sys.stderr)
+                continue
+            if models != spec.get("models"):
+                spec["models"] = models
+                changed = True
+        if changed:
+            save(directory() / "config.json", config)
 
 
 EDIT = {
