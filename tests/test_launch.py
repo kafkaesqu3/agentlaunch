@@ -456,7 +456,7 @@ else:
             guest.import_config(guest.snapshot(source))
         written = json.loads((oc / "opencode.json").read_text())
         self.assertEqual(written["share"], "disabled")
-        self.assertEqual(set(written["providers"]), {"demo"})
+        self.assertEqual(set(written["provider"]), {"demo"})
         demo = written["providers"]["demo"]
         self.assertEqual(demo["settings"]["apiKey"], "test-credential")
         self.assertEqual(set(demo["models"]), {"one", "team/two"})
