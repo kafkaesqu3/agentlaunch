@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 from urllib.parse import urlsplit
@@ -112,6 +113,78 @@ def running_workspace_sandbox():
             f"multiple running sandboxes for {workspace}. Use --sandbox NAME ({', '.join(matches)})"
         )
     raise LaunchError(f"no running sandbox found for {workspace}. Use --sandbox NAME")
+
+
+# Runs in a guest: counts saved conversations per harness and finds the newest one's mtime.
+CONVERSATION_SCAN = """
+import json, os, sqlite3
+from pathlib import Path
+home = Path.home()
+data = Path(os.getenv("XDG_DATA_HOME") or home / ".local" / "share")
+found = {}
+def files(root, pattern):
+    return [p.stat().st_mtime for p in Path(root).glob(pattern) if p.is_file()]
+found["claude"] = files(home / ".claude" / "projects", "*/*.jsonl")
+found["codex"] = files(Path(os.getenv("CODEX_HOME") or home / ".codex") / "sessions", "**/*.jsonl")
+found["opencode"] = files(data / "opencode" / "storage" / "session", "*/*.json")
+db = data / "opencode" / "opencode.db"
+if db.is_file():
+    try:
+        rows = sqlite3.connect(f"file:{db}?mode=ro", uri=True).execute(
+            "select time_updated from session").fetchall()
+        found["opencode"] += [row[0] / 1000 for row in rows]
+    except sqlite3.Error:
+        pass
+print(json.dumps({k: [len(v), max(v)] for k, v in found.items() if v}))
+"""
+
+
+def saved_conversations(name):
+    """Return {harness: (count, newest mtime)} for conversations saved inside sandbox name.
+
+    Starts the sandbox if it is stopped, and stops it again afterwards. Returns {} when the
+    sandbox cannot be inspected.
+    """
+    was_stopped = str((listing(name) or {}).get("status", "")).lower() == "stopped"
+    try:
+        out = subprocess.run(
+            ["sbx", "exec", name, "python3", "-I", "-c", CONVERSATION_SCAN],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        found = json.loads(out.stdout.strip().splitlines()[-1]) if out.returncode == 0 else {}
+    except (ValueError, IndexError, OSError):
+        found = {}
+    finally:
+        if was_stopped:
+            subprocess.run(["sbx", "stop", name], capture_output=True, check=False)
+    return {harness: tuple(stats) for harness, stats in found.items()}
+
+
+def warn_other_sandboxes(new_name, workspace):
+    """Warn about older sandboxes of this workspace that hold saved agent conversations.
+
+    A config change creates a fresh sandbox, leaving the old VM's history behind. Prints
+    nothing when no other sandbox of the workspace holds a saved conversation.
+    """
+    lines = []
+    for item in sandbox_inventory():
+        if item["name"] == new_name or workspace not in item.get("workspaces", []):
+            continue
+        saved = saved_conversations(item["name"])
+        if not saved:
+            continue
+        lines.append(f"  {item['name']} ({item.get('status', 'unknown')})")
+        for harness, (count, newest) in sorted(saved.items()):
+            when = datetime.fromtimestamp(newest).strftime("%Y-%m-%d %H:%M")
+            lines.append(f"    {harness}: {count} conversation(s), latest {when}")
+    if lines:
+        warn(
+            f"created {new_name}; other sandboxes for this workspace hold saved conversations "
+            "this one lacks. Reopen one with --sbx NAME, or remove it with sbx rm:\n"
+            + "\n".join(lines)
+        )
 
 
 def allow_network(name, rules, *, quiet=False):
@@ -258,6 +331,7 @@ def sandbox(config, net, mounts=(), custom=None):
             if not vm or source not in vm.get("workspaces", []):
                 raise LaunchError(f"sbx did not report the requested workspace for {name}")
             save(record, {"id": vm["id"], "ready": False})
+            warn_other_sandboxes(vm["name"], source)
         _apply_sandbox_policy(vm, record, source, rules)
         mounts = vm.get("mounts", [])
         if worktree:

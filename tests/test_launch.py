@@ -520,6 +520,42 @@ else:
             self.run_cli("launch", "shell", "--profile", "work", success=False),
         )
 
+    def test_new_sandbox_warns_about_older_ones_with_saved_conversations(self):
+        self.env["AGENTLAUNCH_KIT"] = "test/kit"
+        self.stub(
+            "sbx",
+            """
+import json, sys
+from pathlib import Path
+cmd = sys.argv[1:]
+db = Path("inventory")
+items = json.loads(db.read_text())
+if cmd[0] == "ls":
+    print(json.dumps(items))
+elif cmd[0] == "create":
+    items.append({"name": cmd[2], "id": "id" + cmd[2], "workspaces": [str(Path.cwd())]})
+    db.write_text(json.dumps(items))
+elif cmd[0] == "stop":
+    Path("stopped").write_text(cmd[1])
+elif cmd[0] == "exec" and "sqlite3" in cmd[-1]:
+    print(Path("scan").read_text())
+""",
+        )
+        old = {"name": "sbx-old", "id": "old", "status": "stopped", "workspaces": [str(self.root)]}
+        (self.root / "inventory").write_text(json.dumps([old]))
+        (self.root / "scan").write_text("{}")
+        launch = ["launch", "shell", "--sbx"]
+        quiet = subprocess.run([CLI, *launch], env=self.env, cwd=self.root,
+                               capture_output=True, text=True, check=False)
+        self.assertNotIn("conversation", quiet.stderr)
+        (self.root / "inventory").write_text(json.dumps([old]))
+        (self.root / "scan").write_text(json.dumps({"claude": [3, 1_700_000_000]}))
+        loud = subprocess.run([CLI, *launch], env=self.env, cwd=self.root,
+                              capture_output=True, text=True, check=False)
+        self.assertIn("sbx-old (stopped)", loud.stderr)
+        self.assertIn("claude: 3 conversation(s)", loud.stderr)
+        self.assertEqual((self.root / "stopped").read_text(), "sbx-old")
+
     def test_sandbox_identity_reuse_and_network_change(self):
         self.env["AGENTLAUNCH_KIT"] = "test/kit"
         self.root = self.root / ("My__Project 📦 " + "x" * 60)

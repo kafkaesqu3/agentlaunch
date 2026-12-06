@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Creating a new sbx sandbox now warns when other sandboxes of the same workspace hold saved Claude, Codex or opencode conversations, listing each sandbox with a per-harness count and latest date. A config change selects a fresh VM and leaves the old one's history behind. Stopped sandboxes are started to be inspected, then stopped again. Nothing prints when none are found.
 - Every subcommand's `--help` now opens with a description (e.g. `profiles -h`), instead of showing only usage and `-h`.
 - Host opencode launches set `OTUI_USE_ALTERNATE_SCREEN=false` (unless already set), so the TUI buffer stays in terminal scrollback after exit, as in agentenv images.
 - Fix opencode provider config: use the `provider` key with `npm` and `options`, as opencode reads it. The old `providers`/`package`/`settings` shape was ignored, so opencode reported `Provider not found: agentlaunch` and showed no gateway models.
