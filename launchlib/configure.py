@@ -109,8 +109,17 @@ def provider(args, config):
 
 def profile(args, config):
     name = identifier(args.name)
-    if name == "native" or name in config["providers"]:
-        raise LaunchError("choose a profile name distinct from provider names")
+    if name == "native":
+        raise LaunchError(
+            "'native' is the built-in profile for harness login and cannot be edited. "
+            "Select it with agentlaunch use native, or choose another name for a new profile"
+        )
+    if name in config["providers"]:
+        raise LaunchError(
+            f"{name!r} is the built-in profile of provider {name!r}. Edit it with "
+            f"agentlaunch provider {name}, select it with agentlaunch use {name}, "
+            "or choose another name for a new profile"
+        )
     item = config["profiles"].setdefault(name, {})
     if args.provider and args.provider != item.get("provider"):
         item.pop("models", None)

@@ -109,6 +109,14 @@ print(os.environ["ANTHROPIC_DEFAULT_HAIKU_MODEL"], os.environ["ANTHROPIC_DEFAULT
         )
         self.assertIn("tier models must be listed", short)
 
+    def test_profile_rejects_builtin_profile_names_with_next_steps(self):
+        native = self.run_cli("profile", "native", success=False)
+        self.assertIn("'native' is the built-in profile for harness login", native)
+        self.assertIn("agentlaunch use native", native)
+        demo = self.run_cli("profile", "demo", "--provider", "demo", success=False)
+        self.assertIn("'demo' is the built-in profile of provider 'demo'", demo)
+        self.assertIn("agentlaunch provider demo", demo)
+
     def test_selected_shortlist_is_used_on_host_launch(self):
         self.run_cli("use", "work")
         self.stub(
