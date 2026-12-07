@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- `profiles` now shows each profile's model count (shortlist or provider catalog), and under it the default model, Claude tier pins and classifier a launch would use, provider values included. Harness defaults are marked on the profile's line instead of being listed at the end. Columns are aligned instead of tab-separated.
 - `profile NAME` with a provider name or `native` now explains that the name is a built-in profile and points to `provider NAME` or `use NAME`, instead of the unclear "choose a profile name distinct from provider names".
 - Creating a new sbx sandbox now warns when other sandboxes of the same workspace hold saved Claude, Codex or opencode conversations, listing each sandbox with a per-harness count and latest date. A config change selects a fresh VM and leaves the old one's history behind. Stopped sandboxes are started to be inspected, then stopped again. Nothing prints when none are found.
 - Every subcommand's `--help` now opens with a description (e.g. `profiles -h`), instead of showing only usage and `-h`.

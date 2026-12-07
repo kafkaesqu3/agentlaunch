@@ -109,6 +109,26 @@ print(os.environ["ANTHROPIC_DEFAULT_HAIKU_MODEL"], os.environ["ANTHROPIC_DEFAULT
         )
         self.assertIn("tier models must be listed", short)
 
+    def test_profiles_lists_each_profile_with_its_models(self):
+        self.run_cli(
+            "profile", "tiered", "--provider", "demo", "--model", "one", "--sonnet", "team/two",
+            "--classifier", "one",
+        )
+        self.run_cli("use", "work")
+        self.run_cli("set", "codex", "--profile", "tiered")
+        self.assertEqual(
+            self.run_cli("profiles"),
+            "  litellm        provider litellm        no saved catalog\n"
+            "  anthropic_url  provider anthropic_url  no saved catalog\n"
+            "  demo           provider demo           2 models (catalog)\n"
+            "* work           provider demo           1 model (shortlist)\n"
+            "  tiered         provider demo           2 models (catalog)  codex default\n"
+            "      model       one\n"
+            "      sonnet      team/two\n"
+            "      classifier  one\n"
+            "  native         harness login\n",
+        )
+
     def test_profile_rejects_builtin_profile_names_with_next_steps(self):
         native = self.run_cli("profile", "native", success=False)
         self.assertIn("'native' is the built-in profile for harness login", native)

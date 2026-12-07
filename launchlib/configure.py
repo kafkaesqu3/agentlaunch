@@ -243,13 +243,37 @@ def update(args):
     return 0
 
 
+def profile_summary(config, name, width, provider_width):
+    """Return a profile's lines for `profiles`: its provider and models, then the
+    default model, tier pins and classifier a launch would use, provider values included."""
+    mark = "*" if config["default_profile"] == name else " "
+    harnesses = [agent for agent, selected in config["defaults"].items() if selected == name]
+    suffix = "".join(f"  {agent} default" for agent in harnesses)
+    if name == "native":
+        return [f"{mark} {name:<{width}}harness login{suffix}"]
+    profile = config["profiles"].get(name, {})
+    provider = config["providers"][profile.get("provider", name)]
+    models = profile.get("models") or provider.get("models")
+    if models:
+        source = "shortlist" if profile.get("models") else "catalog"
+        count = f"{len(models)} model{'s' * (len(models) != 1)} ({source})"
+    else:
+        count = "no saved catalog"
+    lines = [f"{mark} {name:<{width}}provider {profile.get('provider', name):<{provider_width}}{count}{suffix}"]
+    details = {"model": profile.get("model")}
+    details |= provider.get("tiers", {}) | profile.get("tiers", {})
+    details["classifier"] = profile.get("classifier") or provider.get("classifier")
+    lines += [f"      {key:<12}{value}" for key, value in details.items() if value]
+    return lines
+
+
 def show(config, command):
     if command == "profiles":
-        for name in [*config["providers"], *config["profiles"], "native"]:
-            mark = "*" if config["default_profile"] == name else " "
-            print(mark, name, provider_name(config, name), sep="\t")
-        for agent, selected in config["defaults"].items():
-            print(f"{agent} default\t{selected}")
+        names = [*config["providers"], *config["profiles"], "native"]
+        width = max(map(len, names)) + 2
+        provider_width = max(map(len, config["providers"]), default=0) + 2
+        for name in names:
+            print(*profile_summary(config, name, width, provider_width), sep="\n")
     else:
         for name, spec in config["providers"].items():
             url = os.getenv(spec.get("url_env", "")) or spec["url"]

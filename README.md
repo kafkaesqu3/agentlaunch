@@ -33,7 +33,7 @@ Start with `agentlaunch profiles` if you want to see what you can launch with, o
 | `agentlaunch launch shell` | Open Bash in the workspace's sbx microVM. `agentlaunch shell` does the same thing. Add `--docker` for Bash in a fresh container. |
 | `agentlaunch providers` | See the configured endpoints and where their credentials come from. |
 | `agentlaunch provider NAME` | Add or edit a shared API endpoint. A new provider needs `--url URL` and either `--key-env VARIABLE` or `--key-stdin`. You can launch with the provider's name directly as a profile. |
-| `agentlaunch profiles` | See the names you can pass to `--profile`, which provider each uses, and the saved defaults. |
+| `agentlaunch profiles` | See the names you can pass to `--profile`, each one's provider, model count, default model, Claude tier pins and classifier, and the saved defaults. |
 | `agentlaunch profile NAME --provider PROVIDER` | Give an existing provider another launch preset. Use `--models ID ...` for a shortlist or `--model ID` to pick the starting model for that profile. For Claude, `--haiku ID`, `--sonnet ID` and `--opus ID` set what each tier alias resolves to; unset tiers fall back to a name match. |
 | `agentlaunch models [NAME]` | See the models available through a profile or provider. Omit the name to use the common fallback profile. A profile shortlist limits what appears. |
 | `agentlaunch update [NAME]` or `agentlaunch sync [NAME]` | Fetch and save the provider's latest model catalog. Pass a profile name to refresh its underlying provider, or omit the name to refresh the provider behind the common fallback profile. Existing profile shortlists are preserved. |
