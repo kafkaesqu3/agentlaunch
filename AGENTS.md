@@ -1,37 +1,33 @@
-# agentlaunch scope
+# agentlaunch
 
-## Problems addressed
+Launch Claude Code, Codex, or OpenCode in the current workspace with the chosen endpoint,
+credentials, and models, on the host, in a disposable Docker container, or in a persistent sbx
+microVM, without repeating provider setup for each.
 
-Launch Claude Code, Codex, or OpenCode in the current workspace with the chosen
-endpoint, credentials, and models. Avoid repeating provider setup across harnesses,
-the host, disposable Docker containers, and persistent sbx microVMs.
+## Scope
 
-## Design principles
+- Profiles are harness-agnostic; the harness and runtime are chosen at launch.
+- Harnesses are model-agnostic: switching models or providers is cheap, and each harness's model
+  list matches what the provider serves now.
+- Secrets stay out of sbx guests.
+- agentlaunch owns launch-time configuration, model catalog sync, workspace access, and sbx
+  network policy. sbx is the primary runtime; Docker remains supported.
+- Harness installation, images, and sandbox kits belong to the sibling project agentenv. Model
+  serving belongs to the provider.
 
-- Keep profiles harness-agnostic. Choose the harness and runtime at launch.
-- Keep agents/harnesses model agnostic. Should be able to easily switch out models/model providers, and ensure each agent harness has up-to-date models in its config from whats available on the remote provider. 
-- Keep secrets away from agents running in sbx
-- Own launch-time configuration, model catalog sync, workspace access, and sandbox network policy.
-- Use agentenv for harness installation, images, and sandbox kits. Model serving belongs upstream.
+Before adding a feature, name the concrete launch problem and why agentlaunch should own it.
+Route provisioning to agentenv, inference to the provider, and agent behavior to the harness.
+Defer proposals without a clear launcher responsibility.
 
-## Primary use cases
+## Rules
 
-Agents SHOULD run in docker sandboxes (sbx) most of the time. 
+- Do not change agentenv (`../agentenv`). When a fix needs it, say so and describe what the
+  agentenv agent must do.
+- Keep the main checkout on `main`; other tools link to it. Do branch work in a `git worktree`.
+- Track deferred work in `ROADMAP.md` and user-visible changes in `CHANGELOG.md`.
+- Commit when a task is done.
 
-Docker is still here but generally, sbx will be used to create and manage microVMs. 
+## Checks
 
-## Feature review
-
-Before adding a feature, name the concrete launch problem and explain why agentlaunch
-should own it. Route provisioning to agentenv, inference to the provider, and agent
-behavior to the harness. Defer proposals without a clear launcher responsibility.
-
-
-
-# Rules
-
-Dont make changes to your sister project agentenv. Tell me when the fix requires changing the agentenv, and describe what is needed for the other agent
-
-# Developing
-
-Git commit when you are done implementing a task
+- Tests: `python3 -m unittest discover -s tests`
+- Lint: `uvx ruff check .`
