@@ -7,8 +7,8 @@ import io
 import json
 import os
 import zipfile
-from pathlib import Path
 from importlib.resources import files
+from pathlib import Path
 
 from .harness import opencode_provider
 from .providers import MissingCredential, endpoint, guest_url, resolve

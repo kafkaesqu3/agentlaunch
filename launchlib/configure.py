@@ -6,7 +6,6 @@ import sys
 from pathlib import Path
 
 from .harness import TIERS
-from .runtime import allow_network, running_workspace_sandbox, sbx_path
 from .providers import (
     LaunchError,
     MissingCredential,
@@ -16,6 +15,7 @@ from .providers import (
     model_ids,
     resolve,
 )
+from .runtime import allow_network, running_workspace_sandbox, sbx_path
 from .state import directory, load, lock, save
 
 

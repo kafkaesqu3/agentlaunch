@@ -1031,7 +1031,8 @@ class KeepShellTests(unittest.TestCase):
                 cmd, stdout=subprocess.PIPE, text=True, start_new_session=True
             )
             if sigint:
-                import signal, time
+                import signal
+                import time
                 time.sleep(0.5)
                 os.killpg(proc.pid, signal.SIGINT)
             return proc.communicate(timeout=10)[0]
