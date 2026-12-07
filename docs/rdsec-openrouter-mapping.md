@@ -36,7 +36,9 @@ Based on the authoritative console list (25 models), 20 were removed from `rdsec
 ## Implementation
 
 The filter is implemented in `launchlib/providers.py:filter_openrouter_models()` and applied during
-`agentlaunch update/sync` for `rdsec` and `rdsec-ccug` providers only. The `litellm` provider is
+`agentlaunch update`/`sync` and the catalog refresh before each launch, for `rdsec` and
+`rdsec-ccug` providers only. `agentlaunch models` and host launches with no saved catalog skip it
+(tracked in `ROADMAP.md`). The `litellm` provider is
 unchanged — it serves `rdsec/` prefixed IDs and OpenRouter routing is handled by its own
 configuration.
 
