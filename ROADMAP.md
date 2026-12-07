@@ -24,36 +24,32 @@ count and latest date per harness. Silent when none exist. It does not stop the 
    re-apply rules when they change, since `_apply_sandbox_policy` runs once (`ready` flag).
 2. Persist agent state outside the VM: mount a per-workspace host directory for `~/.claude`,
    `~/.codex` and the opencode data dir via `--mount`, so context survives any new VM. Costs
-   isolation (the guest writes host-side agent state), so make it opt-in. sbx has no VM-to-VM
-   volume that I know of.
+   isolation (the guest writes host-side agent state), so make it opt-in. sbx v0.54.1 has
+   `create --volume`, but it is cloud-only; local sandboxes have no VM-to-VM volume.
 3. Offer to migrate: copy conversation dirs from the old VM into the new one at creation (`sbx
    exec` tar pipe), or prompt to reopen the old sandbox instead.
 
 **Next steps:** decide between 1 and 2 (they combine); then implement 1 first, with tests for
 policy re-application on reopen.
 
-## Known failing tests (fail on a clean checkout, unrelated to the above)
+## Variants support
 
-- `test_network_mode_is_saved_per_workspace`: `KeyError` on the saved workspace path.
-- `test_network_update_and_invalid_model`: same `KeyError`.
-- `test_sandbox_reopens_existing_hash_only_name`: stub `sbx` sees `create`, so the legacy
-  hash-only name is not reopened.
+Design (draft, not approved):
+[docs/superpowers/specs/2026-12-06-variants-support-design.md](docs/superpowers/specs/2026-12-06-variants-support-design.md)
 
-Not yet root-caused. The first two may be a workspace key mismatch (`/tmp/...` vs `sbx_path`);
-the third may be the identity hash drifting from the test's expected name.
+**Blocked on agentenv:** the "Composable agentenv layers" spec the design builds on is not in the
+agentenv repo yet (checked 2026-12-06; its `variants` branch has no commits beyond `main`).
 
-## Variants support (branch `variants-support`)
-
-Design: [docs/superpowers/specs/2026-12-06-variants-support-design.md](docs/superpowers/specs/2026-12-06-variants-support-design.md)
-
-- [ ] Verify `sbx create --help`: how mixins and kit sets are passed (today one kit positional).
+- [x] Verify how sbx takes mixins: `sbx create KIT … --kit REF` (repeatable, experimental, mixins
+      only) plus `--kit-arg name=value` / `--kit-args-file` (sbx v0.54.1). The first positional
+      stays the primary kit.
 - [ ] agentenv side (external): `variant resolve --json`, deterministic image tag per hash,
       readable per-harness installed-selection record.
 - [ ] `launchlib/variants.py`: collect `--variant` / `--layer`, call resolver, print plan, confirm
       (`--yes` to skip). Tested against a fake resolver.
 - [ ] Docker: image tag from resolved hash; build via `agentenv build --from … --layer …` if missing.
-- [ ] sbx: add variant hash to sandbox identity (`runtime.py` identity parts); pass kit/mixins at
-      create; keep old sandbox and print a notice on change.
+- [ ] sbx: add variant hash to sandbox identity (`runtime.py` identity parts); pass mixins with
+      `--kit` at create; keep old sandbox and print a notice on change.
 - [ ] Host: compare selection with the agentenv install record; stop with the install command on
       mismatch. Stop reading static `kit/claude/settings.json` for the Claude baseline
       (`harness.py`); use the resolver's rendered config.
@@ -62,5 +58,22 @@ Design: [docs/superpowers/specs/2026-12-06-variants-support-design.md](docs/supe
 
 ### Open decisions
 - Where saved variants live: agentenv (recommended) or agentlaunch `config.json`.
-- VPS runtime: not an agentlaunch runtime today; deferred unless requested.
 - Whether existing agentenv installs migrate to `development` (agentenv owner decision).
+
+## Small fixes
+
+- **rdsec OpenRouter filter skipped on an empty cache.** `list_models` and the host launch
+  fallback in `launchlib/cli.py` call `discover()` directly, so `rdsec`/`rdsec-ccug` show
+  OpenRouter-routed models until a catalog is saved. Apply `filter_openrouter_models` there, or
+  inside `discover`.
+
+## Unverified assumptions
+
+- Whether an sbx secret placeholder survives a provider key update (provider-setup skill).
+- Whether hand-written `model_preferences` entries apply on the sbx path; only the profile path
+  (`launchlib/state.py`) is known to populate them.
+
+## Not planned
+
+- Windows/PowerShell launch and legacy agent-shell store migration (out of the MVP; see README).
+- VPS runtime: not an agentlaunch runtime today; deferred unless requested.
