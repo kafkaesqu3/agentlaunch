@@ -14,6 +14,16 @@ from launchlib import guest, harness, providers, runtime, state
 CLI = Path(__file__).resolve().parents[1] / "agentlaunch"
 
 
+def path_without_host_sbx():
+    """Return PATH minus folders holding the host's sbx.
+
+    A host sbx that resolves to sbx.exe (WSL) makes the CLI convert workspace paths to
+    Windows form, so tests would depend on what is installed. Tests stub sbx instead.
+    """
+    folders = os.environ["PATH"].split(os.pathsep)
+    return os.pathsep.join(f for f in folders if not (Path(f) / "sbx").exists())
+
+
 def settings_in(argv):
     """Return the settings Claude was given, inline JSON or a private file."""
     value = argv[argv.index("--settings") + 1]
@@ -26,7 +36,7 @@ class ProfileTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
         self.config = self.root / "agentlaunch" / "config.json"
-        self.env = {"PATH": os.environ["PATH"], "HOME": tmp.name, "XDG_CONFIG_HOME": tmp.name}
+        self.env = {"PATH": path_without_host_sbx(), "HOME": tmp.name, "XDG_CONFIG_HOME": tmp.name}
         self.run_cli(
             "provider",
             "demo",
