@@ -1,52 +1,124 @@
 {
   "request": {
-    "version": 1,
-    "operation": "resolve",
-    "catalog_revision": "pilot-1",
-    "runtime": "sbx",
     "harness": "codex",
-    "variants": ["development"],
-    "layers": ["scraping"]
+    "target": "sbx",
+    "variants": [
+      "development"
+    ],
+    "layers": [
+      "scraping"
+    ]
   },
   "response": {
-    "version": 1,
-    "status": "resolved",
-    "catalog_revision": "pilot-1",
-    "parent": {"id": "base", "revision": "base-1"},
-    "identity": "pilot-sbx-codex-01",
+    "schemaVersion": 1,
+    "target": "sbx",
+    "harness": "codex",
     "layers": [
       {
-        "id": "developer", "version": "1", "settings": {},
-        "origins": [{"variant": "development"}]
+        "id": "base",
+        "version": "1",
+        "settings": {},
+        "origins": [
+          "variant:base"
+        ]
       },
       {
-        "id": "code-review", "version": "1", "settings": {},
-        "origins": [{"variant": "development"}]
+        "id": "browsing",
+        "version": "1",
+        "settings": {},
+        "origins": [
+          "required-by:scraping"
+        ]
       },
       {
-        "id": "browsing", "version": "1", "settings": {"browser": "chromium"},
-        "origins": [{"required_by": "scraping"}]
+        "id": "code-review",
+        "version": "1",
+        "settings": {},
+        "origins": [
+          "variant:development"
+        ]
       },
       {
-        "id": "scraping", "version": "1", "settings": {},
-        "origins": [{"explicit": true}]
+        "id": "developer",
+        "version": "1",
+        "settings": {},
+        "origins": [
+          "variant:development"
+        ]
+      },
+      {
+        "id": "scraping",
+        "version": "1",
+        "settings": {},
+        "origins": [
+          "explicit"
+        ]
       }
     ],
-    "capabilities": [
-      {"layer": "developer", "kind": "plugin", "name": "superpowers"},
-      {"layer": "code-review", "kind": "instructions", "name": "Review criteria"},
-      {"layer": "browsing", "kind": "software", "name": "Chromium"},
-      {"layer": "scraping", "kind": "skill", "name": "Extract rendered rows"}
-    ],
-    "environment": {
-      "state": "ready",
-      "workload": "/example/kits/base-1",
-      "mixins": [
-        "/example/kits/developer-1",
-        "/example/kits/code-review-1",
-        "/example/kits/chromium-1",
-        "/example/kits/scraping-1"
+    "capabilities": {
+      "software": [
+        {
+          "id": "chromium",
+          "layers": [
+            "browsing"
+          ]
+        }
+      ],
+      "plugins": [
+        {
+          "id": "superpowers@superpowers-dev",
+          "layers": [
+            "developer"
+          ]
+        }
+      ],
+      "skills": [
+        {
+          "id": "mcpjungle",
+          "layers": [
+            "base"
+          ]
+        },
+        {
+          "id": "scraping",
+          "layers": [
+            "scraping"
+          ]
+        }
+      ],
+      "mcpGroups": [
+        {
+          "id": "browsing",
+          "layers": [
+            "browsing"
+          ]
+        },
+        {
+          "id": "firecrawl",
+          "layers": [
+            "scraping"
+          ]
+        }
+      ],
+      "commands": [
+        {
+          "id": "codex review",
+          "layers": [
+            "base"
+          ]
+        }
       ]
+    },
+    "environmentId": "sha256:d7646bda40949599aad3487a4c454c77a03b88617f55a84164190af0c2f5a428",
+    "variantParents": {
+      "base": null,
+      "development": "base"
+    },
+    "artifact": {
+      "kind": "sandbox-kit",
+      "reference": "/example/kits/development-scraping",
+      "buildId": "sha256:23ba046058359a0e7d713c04574b690bf759d469258207f384ab523581c7e5cf",
+      "availability": "unchecked"
     }
   }
 }

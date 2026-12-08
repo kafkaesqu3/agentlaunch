@@ -1,27 +1,22 @@
 {
   "request": {
-    "version": 1,
-    "operation": "resolve",
-    "catalog_revision": "pilot-1",
-    "runtime": "sbx",
     "harness": "codex",
-    "variants": ["chromium-dev", "firefox-dev"],
+    "target": "sbx",
+    "variants": [
+      "uk-web",
+      "us-web"
+    ],
     "layers": []
   },
   "response": {
-    "version": 1,
-    "status": "conflict",
-    "catalog_revision": "pilot-1",
-    "conflicts": [
-      {
-        "kind": "setting",
-        "layer": "browsing",
-        "setting": "browser",
-        "sources": [
-          {"variant": "chromium-dev", "value": "chromium"},
-          {"variant": "firefox-dev", "value": "firefox"}
-        ]
-      }
-    ]
+    "schemaVersion": 1,
+    "error": {
+      "code": "setting_conflict",
+      "message": "Conflicting values for browsing.locale: uk-web=\"en-GB\", us-web=\"en-US\"",
+      "sources": [
+        "uk-web",
+        "us-web"
+      ]
+    }
   }
 }

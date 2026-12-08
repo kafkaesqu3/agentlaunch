@@ -196,14 +196,16 @@ def allow_network(name, rules, *, quiet=False):
         )
 
 
-def _apply_sandbox_policy(vm, record, ws, rules):
+def _apply_sandbox_policy(vm, record, ws, rules, *, expected_kit=None):
     name = vm["name"]
     state = json.loads(record.read_text()) if record.is_file() else {}
     if state.get("id") != vm["id"] or ws not in vm.get("workspaces", []):
         raise LaunchError(f"sandbox identity mismatch. Inspect with sbx inspect {name}")
+    if expected_kit and state.get("kit") != expected_kit:
+        raise LaunchError(f"{name} has a different or unknown kit; use another sandbox name")
     if not state["ready"]:
         allow_network(name, rules, quiet=True)
-        save(record, {"id": vm["id"], "ready": True})
+        save(record, {**state, "ready": True})
 
 
 class Worktree(NamedTuple):
@@ -279,7 +281,7 @@ def sandbox_name(value):
     return value
 
 
-def sandbox(config, net, mounts=(), custom=None):
+def sandbox(config, net, mounts=(), custom=None, *, workload=None):
     """Open the sandbox for the current workspace, network policy and extra mounts.
 
     A custom name selects (creating if needed) the sandbox with that name, whatever its
@@ -292,7 +294,7 @@ def sandbox(config, net, mounts=(), custom=None):
     Returns:
         The sandbox name, its guest workspace path and the linked worktree, if any.
     """
-    kit = os.getenv("AGENTLAUNCH_KIT") or str(DEFAULT_KIT)
+    kit = workload or os.getenv("AGENTLAUNCH_KIT") or str(DEFAULT_KIT)
     if kit.startswith((".", "/", "~")):
         try:
             kit = sbx_path(Path(kit).expanduser().resolve(strict=True))
@@ -330,9 +332,10 @@ def sandbox(config, net, mounts=(), custom=None):
             vm = listing(name)
             if not vm or source not in vm.get("workspaces", []):
                 raise LaunchError(f"sbx did not report the requested workspace for {name}")
-            save(record, {"id": vm["id"], "ready": False})
+            save(record, {"id": vm["id"], "ready": False, "kit": kit})
             warn_other_sandboxes(vm["name"], source)
-        _apply_sandbox_policy(vm, record, source, rules)
+        expected_kit = kit if custom and (workload or os.getenv("AGENTLAUNCH_KIT")) else None
+        _apply_sandbox_policy(vm, record, source, rules, expected_kit=expected_kit)
         mounts = vm.get("mounts", [])
         if worktree:
             prefix = source + ":"
@@ -369,14 +372,14 @@ def host(args, env):
     os.execvpe(args[0], args, current | env)
 
 
-def docker(args, env, config, keep_shell=False):
+def docker(args, env, config, keep_shell=False, *, image=None):
     ws = str(Path.cwd())
     if ":" in ws:
         raise LaunchError("Docker workspace paths containing a colon are unsupported")
     cmd = ["docker", "run", "--rm", "-d", "-v", ws + ":/workspace", "-w", "/workspace"]
     if sys.platform == "linux":
         cmd.extend(["--add-host", "host.docker.internal:host-gateway"])
-    cmd += [os.getenv("AGENTLAUNCH_IMAGE") or "agentenv-base", "sleep", "infinity"]
+    cmd += [image or os.getenv("AGENTLAUNCH_IMAGE") or "agentenv-base", "sleep", "infinity"]
     container = subprocess.check_output(cmd, text=True).strip()
     try:
         subprocess.run(
@@ -451,9 +454,9 @@ def sync_worktree(name, worktree):
         warn(f"could not fast-forward {worktree.branch}; the agent's commits are in {ref}")
 
 
-def sbx(args, config, net, keep_shell=False, mounts=(), name=None):
+def sbx(args, config, net, keep_shell=False, mounts=(), name=None, *, workload=None):
     """Run args in the sbx VM for the current workspace, network policy net and extra mounts."""
-    name, guest, worktree = sandbox(config, net, mounts, name)
+    name, guest, worktree = sandbox(config, net, mounts, name, workload=workload)
     subprocess.run(
         ["sbx", "exec", "-i", name, "python3", "-I", "-c", BOOTSTRAP],
         input=packet(config),

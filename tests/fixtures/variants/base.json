@@ -1,21 +1,54 @@
 {
   "request": {
-    "version": 1,
-    "operation": "resolve",
-    "catalog_revision": "pilot-1",
-    "runtime": "sbx",
     "harness": "codex",
+    "target": "sbx",
     "variants": [],
     "layers": []
   },
   "response": {
-    "version": 1,
-    "status": "resolved",
-    "catalog_revision": "pilot-1",
-    "parent": {"id": "base", "revision": "base-1"},
-    "identity": "pilot-sbx-codex-base",
-    "layers": [],
-    "capabilities": [],
-    "environment": {"state": "ready", "workload": "/example/kits/base-1", "mixins": []}
+    "schemaVersion": 1,
+    "target": "sbx",
+    "harness": "codex",
+    "layers": [
+      {
+        "id": "base",
+        "version": "1",
+        "settings": {},
+        "origins": [
+          "variant:base"
+        ]
+      }
+    ],
+    "capabilities": {
+      "software": [],
+      "plugins": [],
+      "skills": [
+        {
+          "id": "mcpjungle",
+          "layers": [
+            "base"
+          ]
+        }
+      ],
+      "mcpGroups": [],
+      "commands": [
+        {
+          "id": "codex review",
+          "layers": [
+            "base"
+          ]
+        }
+      ]
+    },
+    "environmentId": "sha256:4b7f17bcead5f6fdf5a72ed2693aed02c8612203f6b26fa9eb9a64bc4cd080fa",
+    "variantParents": {
+      "base": null
+    },
+    "artifact": {
+      "kind": "sandbox-kit",
+      "reference": "/example/kits/base",
+      "buildId": "sha256:79a75970fdeb8cb65e8d782d7b545fa34fdad031700ac5bddd7985fb9d95b38b",
+      "availability": "unchecked"
+    }
   }
 }

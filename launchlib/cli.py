@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import guest, runtime, variant_picker
+from . import guest, runtime, variant_picker, variants
 from .configure import EDIT, provider_name, refresh_catalogs, show, update
 from .harness import (
     BUILD,
@@ -104,6 +104,7 @@ def parser():
     launch.add_argument("--profile", "--provider", dest="profile", help="endpoint profile")
     launch.add_argument("--model", help="one-launch model override")
     variant_picker.add_commands(add_command)
+    variant_picker.selection_arguments(launch)
     use = add_command("use", help="save the common fallback profile")
     use.add_argument("name", metavar="PROFILE")
     assign = add_command("set", help="save a harness default on this machine")
@@ -323,7 +324,7 @@ def resolve_guest_launch(args, config):
         args.skip_permissions = True
 
 
-def execute(args, extra, config):
+def execute(args, extra, config, *, artifact=None):
     if args.mount and args.runtime != "sbx":
         raise LaunchError("--mount applies only to sbx launches")
     agent = args.target or args.agent or config["default_agent"]
@@ -358,13 +359,14 @@ def execute(args, extra, config):
                 keep_shell=True,
                 mounts=args.mount,
                 name=args.sandbox_name,
+                workload=artifact,
             )
         command += ["--", *extra]
         env = {}
         if name == "native":
             command, env = native(agent, "docker", args.model)
             command.extend(extra)
-        return runtime.docker(command, env, data, keep_shell=True)
+        return runtime.docker(command, env, data, keep_shell=True, image=artifact)
     explicit = bool(args.profile or config["defaults"].get(agent))
     cmd, env = local_command(config, selected, agent, args.model, explicit)
     if agent == "claude":
@@ -375,6 +377,25 @@ def execute(args, extra, config):
         # Render on the main screen so the buffer stays in scrollback after exit, as in agentenv.
         env["OTUI_USE_ALTERNATE_SCREEN"] = "false"
     runtime.host(cmd, env)
+
+
+def launch_variant(args, config):
+    """Build the explicit CLI selection after validating its runtime and harness."""
+    if "guest" in config or args.runtime == "host" or args.target == "shell":
+        raise LaunchError("launch a variant from the host with a harness and --sbx or --docker")
+    agent = args.target or args.agent or config["default_agent"]
+    draft = variant_picker.draft_for(args)
+    return variants.build(variants.resolve(agent, args.runtime, draft), draft)
+
+
+def run_picker(args, config, extra):
+    prepared = variant_picker.pick(args, config)
+    if prepared is None:
+        return 0
+    launch = parser().parse_args(["launch", prepared.harness, "--runtime", prepared.runtime])
+    launch.profile = prepared.profile
+    launch.model = prepared.model
+    return execute(launch, extra, config, artifact=prepared.artifact)
 
 
 def main():
@@ -394,10 +415,16 @@ def main():
         if args.command in EDIT:
             return update(args)
         config = load()
-        if args.command in {"preview", "tui"}:
+        extra = argv[cut + 1 :]
+        if args.command == "tui":
+            return run_picker(args, config, extra)
+        if args.command == "preview":
             if cut < len(argv):
                 raise LaunchError("environment previews do not take harness arguments")
-            return variant_picker.run(args, config["default_agent"])
+            plan = variants.resolve(args.target or config["default_agent"], args.runtime,
+                                    variant_picker.draft_for(args))
+            print(*variants.describe(plan), sep="\n")
+            return 0
         if args.command == "launch":
             resolve_guest_launch(args, config)
         if args.command == "launch" and args.internet:
@@ -410,10 +437,10 @@ def main():
             return show(config, args.command)
         if args.command == "models":
             return list_models(config, args.name or args.profile)
-        extra = argv[cut + 1 :]
+        artifact = launch_variant(args, config) if args.variant or args.layer else None
         if args.target == "shell":
             return launch_shell(args, extra, config)
-        return execute(args, extra, config)
+        return execute(args, extra, config, artifact=artifact)
     except subprocess.CalledProcessError as exc:
         print(f"agentlaunch: {exc.cmd[0]} {exc.cmd[1]} exited {exc.returncode}", file=sys.stderr)
         return exc.returncode

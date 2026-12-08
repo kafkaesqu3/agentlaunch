@@ -1,0 +1,149 @@
+{
+  "schemaVersion": 1,
+  "layers": {
+    "base": {
+      "version": "1",
+      "capabilities": {
+        "shared": {
+          "skills": [
+            "mcpjungle"
+          ]
+        },
+        "codex": {
+          "commands": [
+            "codex review"
+          ]
+        },
+        "opencode": {
+          "plugins": [
+            "statusline-plugin"
+          ]
+        }
+      }
+    },
+    "developer": {
+      "version": "1",
+      "capabilities": {
+        "claude": {
+          "plugins": [
+            "superpowers@superpowers-marketplace",
+            "frontend-design@claude-plugins-official",
+            "code-simplifier@claude-plugins-official"
+          ]
+        },
+        "codex": {
+          "plugins": [
+            "superpowers@superpowers-dev"
+          ]
+        },
+        "opencode": {
+          "plugins": [
+            "superpowers@git+https://github.com/obra/superpowers.git"
+          ]
+        }
+      }
+    },
+    "code-review": {
+      "version": "1",
+      "capabilities": {
+        "claude": {
+          "plugins": [
+            "code-review@claude-plugins-official"
+          ]
+        }
+      }
+    },
+    "browsing": {
+      "version": "1",
+      "capabilities": {
+        "shared": {
+          "software": [
+            "chromium"
+          ],
+          "mcpGroups": [
+            "browsing"
+          ]
+        }
+      }
+    },
+    "scraping": {
+      "version": "1",
+      "requires": [
+        "browsing"
+      ],
+      "capabilities": {
+        "shared": {
+          "skills": [
+            "scraping"
+          ],
+          "mcpGroups": [
+            "firecrawl"
+          ]
+        }
+      }
+    },
+    "research": {
+      "version": "1",
+      "capabilities": {
+        "shared": {
+          "skills": [
+            "research"
+          ],
+          "mcpGroups": [
+            "research"
+          ]
+        }
+      }
+    }
+  },
+  "variants": {
+    "base": {
+      "add": [
+        "base"
+      ]
+    },
+    "development": {
+      "extends": "base",
+      "add": [
+        "developer",
+        "code-review"
+      ]
+    },
+    "web-research": {
+      "extends": "base",
+      "add": [
+        "scraping",
+        "research"
+      ]
+    },
+    "research-dev": {
+      "extends": "development",
+      "add": [
+        "scraping",
+        "research"
+      ]
+    },
+    "web": {
+      "extends": "base",
+      "add": [
+        "browsing"
+      ]
+    },
+    "uk-web": {
+      "extends": "web",
+      "configure": {
+        "browsing": {
+          "locale": "en-GB"
+        }
+      }
+    },
+    "us-web": {
+      "extends": "web",
+      "configure": {
+        "browsing": {
+          "locale": "en-US"
+        }
+      }
+    }
+  }
+}
