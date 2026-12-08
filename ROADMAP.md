@@ -34,31 +34,17 @@ policy re-application on reopen.
 
 ## Variants support
 
-Design (draft, not approved):
-[docs/superpowers/specs/2026-12-06-variants-support-design.md](docs/superpowers/specs/2026-12-06-variants-support-design.md)
+**Parallel launcher and agentenv development.** The agentenv handoff is available at
+`variants` commit `c184b55`. The [launcher design and JSON examples][variants-design] cover
+discovery, a successful blend, and a settings conflict.
 
-**Blocked on agentenv:** the "Composable agentenv layers" spec the design builds on is not in the
-agentenv repo yet (checked 2026-12-06; its `variants` branch has no commits beyond `main`).
+[variants-design]: docs/superpowers/specs/2026-12-06-variants-support-design.md
 
-- [x] Verify how sbx takes mixins: `sbx create KIT … --kit REF` (repeatable, experimental, mixins
-      only) plus `--kit-arg name=value` / `--kit-args-file` (sbx v0.54.1). The first positional
-      stays the primary kit.
-- [ ] agentenv side (external): `variant resolve --json`, deterministic image tag per hash,
-      readable per-harness installed-selection record.
-- [ ] `launchlib/variants.py`: collect `--variant` / `--layer`, call resolver, print plan, confirm
-      (`--yes` to skip). Tested against a fake resolver.
-- [ ] Docker: image tag from resolved hash; build via `agentenv build --from … --layer …` if missing.
-- [ ] sbx: add variant hash to sandbox identity (`runtime.py` identity parts); pass mixins with
-      `--kit` at create; keep old sandbox and print a notice on change.
-- [ ] Host: compare selection with the agentenv install record; stop with the install command on
-      mismatch. Stop reading static `kit/claude/settings.json` for the Claude baseline
-      (`harness.py`); use the resolver's rendered config.
-- [ ] Saved variant names (see open decisions).
-- [ ] README, CHANGELOG.
-
-### Open decisions
-- Where saved variants live: agentenv (recommended) or agentlaunch `config.json`.
-- Whether existing agentenv installs migrate to `development` (agentenv owner decision).
+- [ ] Agree on the fixture messages with agentenv. Develop the TUI and CLI picker against the
+      examples while agentenv implements catalog discovery and resolution.
+- [ ] Connect the real resolver. Save a TUI blend and reopen it through the CLI.
+- [ ] Verify sbx reuse and named VM compatibility, Docker artifact selection, and native install
+      record inspection. Document the commands as each runtime becomes available.
 
 ## Small fixes
 

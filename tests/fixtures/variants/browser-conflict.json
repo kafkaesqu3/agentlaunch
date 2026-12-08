@@ -1,0 +1,27 @@
+{
+  "request": {
+    "version": 1,
+    "operation": "resolve",
+    "catalog_revision": "pilot-1",
+    "runtime": "sbx",
+    "harness": "codex",
+    "variants": ["chromium-dev", "firefox-dev"],
+    "layers": []
+  },
+  "response": {
+    "version": 1,
+    "status": "conflict",
+    "catalog_revision": "pilot-1",
+    "conflicts": [
+      {
+        "kind": "setting",
+        "layer": "browsing",
+        "setting": "browser",
+        "sources": [
+          {"variant": "chromium-dev", "value": "chromium"},
+          {"variant": "firefox-dev", "value": "firefox"}
+        ]
+      }
+    ]
+  }
+}
