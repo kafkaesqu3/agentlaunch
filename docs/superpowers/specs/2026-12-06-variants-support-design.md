@@ -121,6 +121,15 @@ and explicitly set its browser to their respective values.
   the existing proxy-managed flow. Catalogs, installer scripts and host secrets stay out of the
   guest launch packet.
 
+## Launcher adapter for the pilot
+
+`agentlaunch tui` and `agentlaunch preview` invoke `agentenv variant catalog --json` and
+`agentenv variant resolve --json` on PATH. Each invocation sends the fixture's request object on
+stdin and expects its response object on stdout. A successful exchange exits zero, including a
+structured conflict. Transport and request errors exit nonzero with a diagnostic on stderr.
+The scriptable preview exits zero for a resolved selection and nonzero for a conflict or error.
+The fixture replay executable in `tests/fixtures/variants/bin` exercises this proposed transport.
+
 ## Open decisions
 
 The example messages document the pilot. The exact agentenv command transport, writable catalog

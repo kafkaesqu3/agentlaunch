@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""Replay recorded requests for local launcher previews while agentenv develops the resolver."""
+
+import json
+import sys
+from pathlib import Path
+
+
+def key(request):
+    """Compare selections independent of flag order."""
+    result = request.copy()
+    for field in ("variants", "layers"):
+        if field in result:
+            result[field] = sorted(result[field])
+    return result
+
+
+def main():
+    request = json.load(sys.stdin)
+    if sys.argv[1:] != ["variant", request["operation"], "--json"]:
+        sys.exit("expected agentenv variant <operation> --json")
+    for path in sorted(Path(__file__).resolve().parents[1].glob("*.json")):
+        pair = json.loads(path.read_text())
+        if key(request) == key(pair["request"]):
+            print(json.dumps(pair["response"]))
+            return
+    sys.exit("no recorded preview for this draft; choose a blend from the fixture examples")
+
+
+if __name__ == "__main__":
+    main()

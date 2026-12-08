@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Add `tui` and `preview` for read-only environment selection, with recorded agentenv examples
+  for trying the picker while the resolver is in development.
 - Document the proposed agentenv variants integration with catalog, blend, and conflict examples.
 - `profiles` now shows each profile's model count (shortlist or provider catalog), and under it the default model, Claude tier pins and classifier a launch would use, provider values included. Harness defaults are marked on the profile's line instead of being listed at the end. Columns are aligned instead of tab-separated.
 - `profile NAME` with a provider name or `native` now explains that the name is a built-in profile and points to `provider NAME` or `use NAME`, instead of the unclear "choose a profile name distinct from provider names".

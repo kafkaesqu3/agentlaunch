@@ -42,6 +42,30 @@ Start with `agentlaunch profiles` if you want to see what you can launch with, o
 | `agentlaunch network restricted\|internet` | Save the network policy for the current workspace's future sbx launches. Other workspaces keep their own policy (default: restricted). Restricted mode allows the default destinations and configured endpoint hosts. Add extra hosts with repeatable `--allow HOST[:PORT]` options. Internet mode requests broad TCP access. |
 | `agentlaunch network allow --allow HOST[:PORT] [--sandbox NAME]` | Add a network allow rule to an existing sbx sandbox. Repeat `--allow` to add multiple rules. |
 
+## Preview an agentenv environment
+
+`agentlaunch tui` opens a read-only picker. Enter one or more option numbers to toggle recipes
+or layers together. The preview shows the effective layers, their origins and settings, the
+expected harness capabilities, and artifact readiness. A conflict lists the competing choices.
+Edits use the displayed catalog revision. Use `refresh` to discover a new revision, or
+`target codex sbx` to change the harness and runtime. Enter `q` to exit.
+
+The scriptable equivalent accepts repeatable `--variant` and `--layer` options. Both entry points
+use the configured default harness and default to sbx. Use `--runtime` for host or Docker.
+
+```sh
+agentlaunch preview codex --runtime sbx --variant development --layer scraping
+```
+
+Both commands call the proposed agentenv v1 catalog and resolver on `PATH`. To try the picker
+from this checkout while agentenv implements those commands, point just this invocation at the
+recorded examples. These sample results describe illustrative kits. Start with Codex on sbx and
+toggle `1 8` for development plus scraping, or `3 4` from base for the browser conflict.
+
+```sh
+PATH="$PWD/tests/fixtures/variants/bin:$PATH" ./agentlaunch tui codex
+```
+
 ## Configure an endpoint and its profiles
 
 The private config is `~/.config/agentlaunch/config.json` or `$XDG_CONFIG_HOME/agentlaunch/config.json`, mode 0600. Each provider name is itself a usable profile. Optional named profiles can share its endpoint and narrow its model list.

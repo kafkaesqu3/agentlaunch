@@ -7,12 +7,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import guest, runtime
+from . import guest, runtime, variant_picker
 from .configure import EDIT, provider_name, refresh_catalogs, show, update
 from .harness import (
     BUILD,
     TIERS,
     apply_settings,
+    claude,
     claude_baseline,
     claude_oauth,
     combine,
@@ -48,14 +49,13 @@ def parser():
         "Place harness or Bash arguments after --.",
     )
     commands = cli.add_subparsers(dest="command")
-    add_command = commands.add_parser
 
-    def add_described(name, *, help, **kwargs):
+    def add_command(name, *, help, **kwargs):
         """Add a subcommand whose own --help repeats its summary."""
-        return add_command(name, help=help, description=help[0].upper() + help[1:] + ".", **kwargs)
+        description = help[0].upper() + help[1:] + "."
+        return commands.add_parser(name, help=help, description=description, **kwargs)
 
-    commands.add_parser = add_described
-    launch = commands.add_parser("launch", help="start a harness or open Bash")
+    launch = add_command("launch", help="start a harness or open Bash")
     launch.add_argument("target", choices=LAUNCH_TARGETS, nargs="?")
     launch.add_argument("--agent", choices=BUILD, help=argparse.SUPPRESS)
     where = launch.add_mutually_exclusive_group()
@@ -103,12 +103,13 @@ def parser():
     )
     launch.add_argument("--profile", "--provider", dest="profile", help="endpoint profile")
     launch.add_argument("--model", help="one-launch model override")
-    use = commands.add_parser("use", help="save the common fallback profile")
+    variant_picker.add_commands(add_command)
+    use = add_command("use", help="save the common fallback profile")
     use.add_argument("name", metavar="PROFILE")
-    assign = commands.add_parser("set", help="save a harness default on this machine")
+    assign = add_command("set", help="save a harness default on this machine")
     assign.add_argument("agent", choices=BUILD)
     assign.add_argument("--profile", required=True)
-    provider = commands.add_parser("provider", help="add or update a named endpoint")
+    provider = add_command("provider", help="add or update a named endpoint")
     provider.add_argument("name")
     provider.add_argument("--url", help="base URL, including any deployment path prefix")
     auth = provider.add_mutually_exclusive_group()
@@ -138,7 +139,7 @@ def parser():
         help="authentication header, or oauth for Claude's own login with no key",
     )
     provider.add_argument("--sbx-placeholder", help="generated sbx-cs- placeholder for sbx launches")
-    p = commands.add_parser("profile", help="create or update a named launch profile")
+    p = add_command("profile", help="create or update a named launch profile")
     p.add_argument("name")
     p.add_argument("--model", help="default model for this profile")
     p.add_argument("--provider")
@@ -150,15 +151,15 @@ def parser():
         help="override the provider's auto-mode classifier model for this profile; '' clears",
     )
     p.add_argument("--models", nargs="*", help="profile picker shortlist, empty uses full catalog")
-    commands.add_parser("profiles", help="list profiles and mark the default")
-    sync = commands.add_parser("update", aliases=["sync"], help="refresh the saved model catalog")
+    add_command("profiles", help="list profiles and mark the default")
+    sync = add_command("update", aliases=["sync"], help="refresh the saved model catalog")
     sync.add_argument("--profile")
     sync.add_argument("name", nargs="?", help="profile or provider (default: active profile)")
-    commands.add_parser("providers", help="list named provider endpoints")
-    models = commands.add_parser("models", help="list selectable models from a provider")
+    add_command("providers", help="list named provider endpoints")
+    models = add_command("models", help="list selectable models from a provider")
     models.add_argument("name", nargs="?")
     models.add_argument("--profile")
-    net = commands.add_parser("network", help="save or update sbx network rules")
+    net = add_command("network", help="save or update sbx network rules")
     net.add_argument("mode", choices=("restricted", "internet", "allow"))
     net.add_argument(
         "--sandbox", metavar="NAME",
@@ -238,7 +239,7 @@ def local_command(config, selected, agent, model, explicit=False):
     if agent != "claude":
         return BUILD[agent](gw, models, chosen)
     tiers = config["providers"][name].get("tiers", {}) | profile.get("tiers", {})
-    cmd, env = BUILD[agent](gw, models, chosen, tiers)
+    cmd, env = claude(gw, models, chosen, tiers)
     classifier = profile.get("classifier") or config["providers"][name].get("classifier")
     if classifier:
         # A gateway does not run the server-side review, so Claude Code must send its own
@@ -393,6 +394,10 @@ def main():
         if args.command in EDIT:
             return update(args)
         config = load()
+        if args.command in {"preview", "tui"}:
+            if cut < len(argv):
+                raise LaunchError("environment previews do not take harness arguments")
+            return variant_picker.run(args, config["default_agent"])
         if args.command == "launch":
             resolve_guest_launch(args, config)
         if args.command == "launch" and args.internet:

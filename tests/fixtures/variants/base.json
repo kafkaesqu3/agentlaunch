@@ -1,0 +1,21 @@
+{
+  "request": {
+    "version": 1,
+    "operation": "resolve",
+    "catalog_revision": "pilot-1",
+    "runtime": "sbx",
+    "harness": "codex",
+    "variants": [],
+    "layers": []
+  },
+  "response": {
+    "version": 1,
+    "status": "resolved",
+    "catalog_revision": "pilot-1",
+    "parent": {"id": "base", "revision": "base-1"},
+    "identity": "pilot-sbx-codex-base",
+    "layers": [],
+    "capabilities": [],
+    "environment": {"state": "ready", "workload": "/example/kits/base-1", "mixins": []}
+  }
+}

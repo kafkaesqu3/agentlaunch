@@ -40,8 +40,8 @@ discovery, a successful blend, and a settings conflict.
 
 [variants-design]: docs/superpowers/specs/2026-12-06-variants-support-design.md
 
-- [ ] Agree on the fixture messages with agentenv. Develop the TUI and CLI picker against the
-      examples while agentenv implements catalog discovery and resolution.
+- [x] Implement read-only TUI and CLI selection previews against the shared fixture messages.
+- [ ] Confirm the JSON command transport and messages against agentenv's live catalog and resolver.
 - [ ] Connect the real resolver. Save a TUI blend and reopen it through the CLI.
 - [ ] Verify sbx reuse and named VM compatibility, Docker artifact selection, and native install
       record inspection. Document the commands as each runtime becomes available.
