@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Build and launch agentenv variants from the TUI or with repeatable `launch --variant` and
+  `--layer` options. Use the primary workload kit in sbx and the immutable image ID in Docker.
+  Named sbx launches with an explicit kit check the VM's recorded kit before reuse.
 - Add `tui` and `preview` for read-only environment selection, with recorded agentenv examples
   for trying the picker while the resolver is in development.
 - Document the proposed agentenv variants integration with catalog, blend, and conflict examples.

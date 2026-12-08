@@ -34,17 +34,15 @@ policy re-application on reopen.
 
 ## Variants support
 
-**Parallel launcher and agentenv development.** The agentenv handoff is available at
-`variants` commit `c184b55`. The [launcher design and JSON examples][variants-design] cover
-discovery, a successful blend, and a settings conflict.
+- [x] Preview and build a blend through the TUI or scriptable CLI using agentenv protocol v1.
+      See the [launcher integration and host acceptance result][variants-design].
+- [ ] Agentenv owner: end the generated sbx workload path in `shell` with the environment and
+      build hashes in its parent directories. Repeat the direct TUI acceptance check on release.
+- [ ] Save a TUI blend as an agentenv recipe and reopen it through the CLI.
+- [ ] Select session MCP groups and inspect their connection status separately from installed layers.
+- [ ] Inspect native install records and exercise Docker launch on a real daemon.
 
 [variants-design]: docs/superpowers/specs/2026-12-06-variants-support-design.md
-
-- [x] Implement read-only TUI and CLI selection previews against the shared fixture messages.
-- [ ] Confirm the JSON command transport and messages against agentenv's live catalog and resolver.
-- [ ] Connect the real resolver. Save a TUI blend and reopen it through the CLI.
-- [ ] Verify sbx reuse and named VM compatibility, Docker artifact selection, and native install
-      record inspection. Document the commands as each runtime becomes available.
 
 ## Small fixes
 

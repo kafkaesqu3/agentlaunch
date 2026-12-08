@@ -42,29 +42,43 @@ Start with `agentlaunch profiles` if you want to see what you can launch with, o
 | `agentlaunch network restricted\|internet` | Save the network policy for the current workspace's future sbx launches. Other workspaces keep their own policy (default: restricted). Restricted mode allows the default destinations and configured endpoint hosts. Add extra hosts with repeatable `--allow HOST[:PORT]` options. Internet mode requests broad TCP access. |
 | `agentlaunch network allow --allow HOST[:PORT] [--sandbox NAME]` | Add a network allow rule to an existing sbx sandbox. Repeat `--allow` to add multiple rules. |
 
-## Preview an agentenv environment
+## Select and launch an agentenv environment
 
-`agentlaunch tui` opens a read-only picker. Enter one or more option numbers to toggle recipes
-or layers together. The preview shows the effective layers, their origins and settings, the
-expected harness capabilities, and artifact readiness. A conflict lists the competing choices.
-Edits use the displayed catalog revision. Use `refresh` to discover a new revision, or
-`target codex sbx` to change the harness and runtime. Enter `q` to exit.
+Put the variant-capable agentenv checkout's `tools/` directory first on the launcher host's PATH.
+Run agentlaunch from the project you want mounted. The TUI starts on base. Toggle numbered
+variants and layers together, or open it with a selection. Each edit previews its origins,
+settings, capabilities and artifact availability. Enter `launch` to build and start it.
 
-The scriptable equivalent accepts repeatable `--variant` and `--layer` options. Both entry points
-use the configured default harness and default to sbx. Use `--runtime` for host or Docker.
+```sh
+export PATH="/path/to/agentenv/tools:$PATH"
+agentlaunch tui codex --runtime sbx --variant development --layer scraping
+```
+
+Use `target HARNESS RUNTIME`, `profile NAME` and `model ID` in the picker to change the launch.
+Entering `profile` or `model` alone restores its default. `refresh` reloads the catalog and
+`q` exits. Listed MCP groups are available for enrollment. The selection itself installs the
+layer software and skills. Host selections support preview only.
+
+The equivalent scriptable commands use the same resolver and repeated selectors:
 
 ```sh
 agentlaunch preview codex --runtime sbx --variant development --layer scraping
+agentlaunch launch codex --sbx --variant development --layer scraping
+agentlaunch launch codex --docker --variant development --layer scraping
 ```
 
-Both commands call the proposed agentenv v1 catalog and resolver on `PATH`. To try the picker
-from this checkout while agentenv implements those commands, point just this invocation at the
-recorded examples. These sample results describe illustrative kits. Start with Codex on sbx and
-toggle `1 8` for development plus scraping, or `3 4` from base for the browser conflict.
+An explicit variant launch checks the build result. Docker runs the returned immutable image ID.
+sbx uses the prepared directory as the primary workload kit. Its path selects the automatic VM
+for the workspace. With an explicit kit, a custom VM name can reopen a VM recorded with that kit.
+Use a fresh name for a different or unknown kit. Use `--variant base` for an explicit base build.
 
-```sh
-PATH="$PWD/tests/fixtures/variants/bin:$PATH" ./agentlaunch tui codex
-```
+**sbx v0.54.1 compatibility.** On the tested host, agentenv `bbf6e24` returns a directory ending
+in a build hash. sbx builds the image, then rejects that hash as an unknown agent. A kit reference
+ending in `shell` passed the live check. See the [host acceptance result][variant-check].
+Inside a started guest, run `agentenv variant installed --verify --json` to inspect the installed
+features and compare its `environmentId` with the preview.
+
+[variant-check]: docs/superpowers/specs/2026-12-06-variants-support-design.md#host-acceptance
 
 ## Configure an endpoint and its profiles
 
