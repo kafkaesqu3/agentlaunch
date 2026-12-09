@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Warn before an sbx launch when `sbx` is not installed or not on PATH.
 - Build and launch agentenv variants from the TUI or with repeatable `launch --variant` and
   `--layer` options. Use the primary workload kit in sbx and the immutable image ID in Docker.
   Named sbx launches with an explicit kit check the VM's recorded kit before reuse.

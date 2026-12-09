@@ -456,6 +456,8 @@ def sync_worktree(name, worktree):
 
 def sbx(args, config, net, keep_shell=False, mounts=(), name=None, *, workload=None):
     """Run args in the sbx VM for the current workspace, network policy net and extra mounts."""
+    if not shutil.which("sbx"):
+        warn("sbx is not installed or not on PATH; install Docker sbx to launch sandboxes")
     name, guest, worktree = sandbox(config, net, mounts, name, workload=workload)
     subprocess.run(
         ["sbx", "exec", "-i", name, "python3", "-I", "-c", BOOTSTRAP],

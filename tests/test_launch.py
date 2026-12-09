@@ -543,6 +543,11 @@ else:
         self.enter_guest()
         self.assertIn("nested sandboxes", self.run_cli("launch", "claude", "--sbx", success=False))
 
+    def test_missing_sbx_warns(self):
+        self.assertIn(
+            "sbx is not installed", self.run_cli("launch", "shell", "--sbx", success=False)
+        )
+
     def test_private_config_and_profile_errors(self):
         self.assertIn("unknown profile", self.run_cli("--profile", "bad", success=False))
         self.config.chmod(0o644)
