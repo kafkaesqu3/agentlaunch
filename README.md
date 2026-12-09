@@ -212,7 +212,7 @@ clone of the main checkout, and sbx mounts your repository read-only.
 Other workspaces, including normal checkouts, are bind-mounted as before. Sandboxes created for a
 worktree before this change are not reused. Remove them with `sbx rm`.
 
-Sbx launches bypass tool permission prompts in Claude and Codex. OpenCode's default UI and `run` command auto-approve requests and honor explicit denials. Pass `--check-permissions` to use the harness's normal permission behavior for one sandbox launch. The microVM still enforces its own isolation and network policy.
+Sbx launches bypass tool permission prompts in Claude and Codex. OpenCode's default UI and `run` command auto-approve requests and honor explicit denials. Pass `--check-permissions` to use the harness's normal permission behavior for one sandbox launch. Pass `--yolo` (alias `--skip-permissions`) to skip permission prompts on any runtime: `--dangerously-skip-permissions` for Claude, `--dangerously-bypass-approvals-and-sandbox` for Codex, `--auto` for OpenCode. Claude uses auto mode instead when the profile has a classifier model. The microVM still enforces its own isolation and network policy.
 
 ```sh
 agentlaunch network restricted --allow github.com:443 --allow registry.npmjs.org:443

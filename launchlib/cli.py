@@ -89,7 +89,13 @@ def parser():
     permissions.add_argument(
         "--check-permissions", action="store_true", help="keep normal harness permissions in sbx"
     )
-    permissions.add_argument("--skip-permissions", action="store_true", help=argparse.SUPPRESS)
+    permissions.add_argument(
+        "--yolo",
+        "--skip-permissions",
+        dest="skip_permissions",
+        action="store_true",
+        help="run the harness without permission prompts (default in sbx)",
+    )
     launch.add_argument(
         "--internet", action="store_true", help="allow broad sbx network access for this launch"
     )
@@ -339,18 +345,19 @@ def execute(args, extra, config, *, artifact=None):
         selected, name = sbx_profile(args, config, agent, selected, name)
     if args.runtime in {"sbx", "docker"}:
         data = guest.snapshot(config, sbx=args.runtime == "sbx")
+        skip = args.skip_permissions or (args.runtime == "sbx" and not args.check_permissions)
         command = ["agentlaunch", "launch", agent, "--host", "--profile", selected]
         data["guest_launch"] = {
             "agent": agent,
             "profile": selected,
             "model": args.model,
-            "skip_permissions": args.runtime == "sbx" and not args.check_permissions,
+            "skip_permissions": skip,
         }
         if args.model:
             command += ["--model", args.model]
+        if skip:
+            command.append("--yolo")
         if args.runtime == "sbx":
-            if not args.check_permissions:
-                command.append("--skip-permissions")
             net = runtime.workspace_network(config)
             return runtime.sbx(
                 [*command, "--", *extra],

@@ -334,10 +334,15 @@ elif cmd[0] == "rm":
         self.assertEqual(
             args, ["agentlaunch", "launch", "opencode", "--host", "--profile", "work", "--"]
         )
+        args = json.loads(self.run_cli("opencode", "--docker", "--profile", "work", "--yolo"))
+        self.assertEqual(
+            args,
+            ["agentlaunch", "launch", "opencode", "--host", "--profile", "work", "--yolo", "--"],
+        )
         script = 'printf "%s\\n" "$PWD"'
         args = json.loads(self.run_cli("launch", "shell", "--docker", "--", "-c", script))
         self.assertEqual(args, ["bash", "-c", script])
-        self.assertEqual((self.root / "cleaned").read_text().splitlines(), ["container-id"] * 2)
+        self.assertEqual((self.root / "cleaned").read_text().splitlines(), ["container-id"] * 3)
 
     def test_set_default_is_scoped_and_override_is_transient(self):
         self.run_cli(
@@ -646,7 +651,7 @@ elif cmd[0] == "exec":
         )
         self.run_cli("use", "work")
         args = ("--profile", "work")
-        expected = ["launch", "claude", "--host", "--profile", "work", "--skip-permissions", "--"]
+        expected = ["launch", "claude", "--host", "--profile", "work", "--yolo", "--"]
         for options in ((), args, (*args, "--sbx"), (*args, "--runtime", "sbx")):
             with self.subTest(options=options):
                 self.assertEqual(json.loads(self.run_cli(*options)), expected)
